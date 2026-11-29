@@ -1,10 +1,10 @@
-import datetime as dt
 import logging
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from .. import audit, config, db, features, inquiry_notify, jobs, reopen_notify, security
+from ..admin import studio
 from ..gallery_comments import cascade_status, resolve_comment_parent, video_comment_thread
 from ..redirects import redirect_local
 from ..render import templates
@@ -21,7 +21,7 @@ def get_live_gallery(slug: str) -> "db.sqlite3.Row":
 
 
 def is_expired(g) -> bool:
-    return bool(g["expires_at"]) and g["expires_at"] < dt.date.today().isoformat()
+    return bool(g["expires_at"]) and g["expires_at"] < studio._today().isoformat()
 
 
 def _proof_status(sections, section_picks: dict[int, int]) -> dict | None:

@@ -74,6 +74,11 @@ def doc_emails_on_record(doc_kind: str, doc_id: int) -> int:
     )["n"]
 
 
+_COLLECTED = """SELECT created_at, amount_cents FROM payments
+                UNION ALL
+                SELECT created_at, amount_cents FROM booking_payments"""
+
+
 def collected_by_month() -> dict[str, dict[str, int]]:
     """Cash collected per YYYY-MM from Stripe payment events (the source of
     truth for revenue — an invoice total stamped by paid_at counts a
@@ -91,12 +96,26 @@ def collected_by_month() -> dict[str, dict[str, int]]:
     return {
         r["ym"]: {"cents": r["cents"], "n": r["n"]}
         for r in db.all_(
-            """SELECT strftime('%Y-%m', created_at, 'localtime') AS ym,
-                      COALESCE(SUM(amount_cents), 0) AS cents,
-                      COUNT(*) AS n
-               FROM payments GROUP BY ym"""
+            f"""SELECT strftime('%Y-%m', created_at, 'localtime') AS ym,
+                       COALESCE(SUM(amount_cents), 0) AS cents,
+                       COUNT(*) AS n
+                FROM ({_COLLECTED}) GROUP BY ym"""
         )
     }
+
+
+def collected_in_range(start: str, end: str) -> dict[str, int]:
+    """Cash collected between two studio-clock ISO dates, end exclusive, as
+    {"cents": ..., "n": ...}. Same events and same 'localtime' day rule as
+    collected_by_month, so a range figure and a month bar cannot disagree."""
+    r = db.one(
+        f"""SELECT COALESCE(SUM(amount_cents), 0) AS cents, COUNT(*) AS n
+            FROM ({_COLLECTED})
+            WHERE date(created_at, 'localtime') >= ?
+              AND date(created_at, 'localtime') < ?""",
+        (start, end),
+    )
+    return {"cents": r["cents"], "n": r["n"]}
 
 
 # Months with no cash are absent from the mapping; this is what they look like.

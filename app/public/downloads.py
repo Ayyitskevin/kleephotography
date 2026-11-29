@@ -58,6 +58,11 @@ def _email_required(g) -> bool:
     return g["type"] != "drop"
 
 
+def _require_zip_headroom() -> None:
+    if shutil.disk_usage(config.DATA_DIR).free / 1e9 < config.MIN_FREE_GB:
+        raise HTTPException(status_code=507, detail="low disk space — download refused")
+
+
 def _store_zip(gallery_id: int, assets, out: Path) -> None:
     jobs.build_zip(out, jobs.zip_entries(gallery_id, assets))
 
@@ -301,10 +306,7 @@ def download_favorites(request: Request, slug: str):
     key = hashlib.sha256(",".join(str(a["id"]) for a in assets).encode()).hexdigest()[:8]
     out = config.ZIP_DIR / f"g{g['id']}-fav-{key}.zip"
     if not out.is_file():
-        # Same pre-write disk floor as the upload handlers — a fresh visitor
-        # must not be able to force an unbounded ZIP build on a full disk.
-        if shutil.disk_usage(config.DATA_DIR).free / 1e9 < config.MIN_FREE_GB:
-            raise HTTPException(status_code=507, detail="low disk space — download refused")
+        _require_zip_headroom()
         wait = _queue_or_build(request, g, assets, out, f"g{g['id']}-fav-*.zip")
         if wait is not None:
             return wait
@@ -334,6 +336,7 @@ def download_section(request: Request, slug: str, section_id: int):
     key = hashlib.sha256(",".join(str(a["id"]) for a in assets).encode()).hexdigest()[:8]
     out = path_within(config.ZIP_DIR, f"g{g['id']}-s{section_id}-{key}.zip")
     if not out.is_file():
+        _require_zip_headroom()
         wait = _queue_or_build(request, g, assets, out, f"g{g['id']}-s{section_id}-*.zip")
         if wait is not None:
             return wait
@@ -362,6 +365,7 @@ def download_zip(request: Request, slug: str):
         )
         fname = f"{re.sub(r'[^A-Za-z0-9 _-]', '', g['title']) or 'gallery'}.zip"
         return FileResponse(path, filename=fname, media_type="application/zip")
+    _require_zip_headroom()
     pending = db.one(
         """SELECT 1 AS x FROM jobs WHERE kind='zip_build'
                         AND status IN ('queued','running')

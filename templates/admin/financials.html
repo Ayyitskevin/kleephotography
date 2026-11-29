@@ -1,8 +1,9 @@
 {% extends "admin/base_admin.html" %}
-{# Income — REAL data. Collected cash from the payments table; outstanding from
-   open invoices. Mise stores no sales tax and no Stripe processing fee, so
-   those columns read $0.00 / "—" honestly rather than fabricating numbers. The
-   export panel's Include/Format controls genuinely shape the CSV. #}
+{# Income — REAL data. Collected cash from invoice and booking payments;
+   outstanding from open invoices. Mise stores no sales tax and no Stripe
+   processing fee, so those columns read $0.00 / "—" honestly rather than
+   fabricating numbers. The export panel's Include/Format controls genuinely
+   shape the CSV. #}
 {% block topbar %}
 <div class="pgtop">
   <div class="pgtop-lead">
