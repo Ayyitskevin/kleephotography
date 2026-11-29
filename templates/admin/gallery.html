@@ -454,17 +454,18 @@
 
     <details id="g-upload" class="gd-panel">
       <summary>Upload {{ 'files' if is_drop else 'photos &amp; videos' }}</summary>
-      <form id="upform" class="stack-form">
+      <form id="upform" class="stack-form" data-gallery="{{ g.id }}">
         {% if not is_drop %}
         <select name="section_id">
           <option value="">(no section)</option>
           {% for s in sections %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
         </select>
         {% endif %}
+        <div class="sr-up-drop" data-drop tabindex="0">Drop files here, or choose them below.</div>
         <input type="file" name="files" multiple
                accept=".jpg,.jpeg,.png,.heic,.heif,.webp,.tif,.tiff,.mp4,.mov,.m4v,.avi,.mkv,.webm">
         <button type="submit">Upload</button>
-        <progress id="upbar" max="100" value="0" hidden></progress>
+        <ul class="sr-up-queue" data-queue hidden></ul>
         <p id="upmsg" class="muted"></p>
       </form>
     </details>
@@ -532,40 +533,6 @@
   });
 })();
 
-document.getElementById("upform").addEventListener("submit", function (e) {
-  e.preventDefault();
-  const files = this.querySelector('input[type=file]').files;
-  if (!files.length) return;
-  const fd = new FormData();
-  for (const f of files) fd.append("files", f);
-  const secEl = this.querySelector('select[name=section_id]');
-  const sec = secEl ? secEl.value : "";
-  const url = "/admin/galleries/{{ g.id }}/upload" + (sec ? "?section_id=" + sec : "");
-  const bar = document.getElementById("upbar"), msg = document.getElementById("upmsg");
-  const xhr = new XMLHttpRequest();
-  xhr.open("POST", url);
-  bar.hidden = false;
-  xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) bar.value = 100 * ev.loaded / ev.total; };
-  xhr.onload = () => {
-    if (xhr.status === 200) {
-      let r = {};
-      try { r = JSON.parse(xhr.responseText); } catch (e) {}
-      const acc = r.accepted || 0, rej = (r.rejected || []).length;
-      if (acc === 0) {
-        // every file was an unsupported type — don't claim success or reload
-        msg.textContent = rej
-          ? "Nothing uploaded — " + rej + " file" + (rej === 1 ? "" : "s") + " skipped (unsupported type)."
-          : "Nothing uploaded.";
-        bar.hidden = true;
-      } else {
-        msg.textContent = "Uploaded " + acc + (rej ? " · " + rej + " skipped (unsupported)" : "") + " — processing…";
-        setTimeout(() => location.reload(), 1500);
-      }
-    }
-    else { msg.textContent = "Upload failed (" + xhr.status + ")"; bar.hidden = true; }
-  };
-  xhr.onerror = () => { msg.textContent = "Upload failed (network)"; bar.hidden = true; };
-  xhr.send(fd);
-});
 </script>
+<script src="/static/uploader.js?v={{ static_rev }}" defer></script>
 {% endblock %}
