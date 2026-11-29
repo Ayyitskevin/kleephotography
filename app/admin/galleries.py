@@ -376,7 +376,7 @@ def transfers(request: Request):
                     (SELECT COUNT(*) FROM downloads d WHERE d.gallery_id=g.id) AS n_dl
                     FROM galleries g WHERE g.type='drop'
                     ORDER BY g.created_at DESC""")
-    today = dt.date.today()
+    today = studio._today()
     today_iso = today.isoformat()
     soon_iso = (today + dt.timedelta(days=3)).isoformat()
     # A transfer card's size is what the recipient downloads, and the ZIP is
@@ -418,7 +418,7 @@ def create_transfer(
     raw = (expires_days or "").strip()
     if raw and raw != "0":
         try:
-            expires_at = (dt.date.today() + dt.timedelta(days=int(raw))).isoformat()
+            expires_at = (studio._today() + dt.timedelta(days=int(raw))).isoformat()
         except ValueError:
             raise HTTPException(status_code=400, detail="bad expiry")
     gid = db.run(

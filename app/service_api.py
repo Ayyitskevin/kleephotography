@@ -24,6 +24,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
 from . import argus_analyze, config, db, plutus_recommend, security
+from .admin import studio
 
 log = logging.getLogger("mise.service_api")
 router = APIRouter(prefix="/api")
@@ -60,8 +61,9 @@ def galleries_expiring(days: int = 7):
     """Published galleries expiring within `days` days. For Odysseus gallery_expiration_warn."""
     if days < 1 or days > 30:
         raise HTTPException(status_code=400, detail="days must be 1-30")
-    today = dt.date.today().isoformat()
-    horizon = (dt.date.today() + dt.timedelta(days=days)).isoformat()
+    day = studio._today()
+    today = day.isoformat()
+    horizon = (day + dt.timedelta(days=days)).isoformat()
     rows = db.all_(
         "SELECT g.id, g.title, g.client_name, g.slug, g.expires_at "
         "FROM galleries g "
@@ -78,15 +80,16 @@ def press_recent(days: int = 30):
     """Press hits with publish_date in the last `days` days. For Odysseus press_to_outreach."""
     if days < 1 or days > 90:
         raise HTTPException(status_code=400, detail="days must be 1-90")
-    since = (dt.date.today() - dt.timedelta(days=days)).isoformat()
+    today = studio._today()
+    since = (today - dt.timedelta(days=days)).isoformat()
     rows = db.all_(
         "SELECT p.outlet, p.title, p.url, p.publish_date, p.channel, "
         "       c.name AS client_name, c.company "
         "FROM press p LEFT JOIN clients c ON c.id=p.client_id "
         "WHERE p.deleted_at IS NULL AND p.publish_date IS NOT NULL "
-        "  AND p.publish_date >= ? AND p.publish_date <= date('now', 'localtime') "
+        "  AND p.publish_date >= ? AND p.publish_date <= ? "
         "ORDER BY p.publish_date DESC",
-        (since,),
+        (since, today.isoformat()),
     )
     return {"hits": [dict(r) for r in rows], "since": since}
 
