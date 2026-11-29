@@ -1,12 +1,3 @@
-"""Collected cash is one number on every admin surface.
-
-Invoice payments (`payments`) and pay-to-book reservations (`booking_payments`)
-are both cash the studio collected. Home, Financials, Reports and both CSVs
-read them through app/admin/common.py, bucketed on the operator's wall clock.
-Each test seeds a payment at 02:30 UTC on 1 Aug 2026, which is 22:30 on
-31 July in New York, and asserts that every surface books it in July.
-"""
-
 import csv
 import datetime as dt
 import io
@@ -238,8 +229,6 @@ def test_a_booking_payment_is_collected_cash_on_every_surface(admin, new_york):
 
 
 def test_reports_counts_late_evening_bookings_and_leads_in_july(admin, new_york):
-    """Booked value and new leads compare against the same studio-clock bounds
-    as revenue, so a 22:30 invoice or inquiry counts in the month it happened."""
     before = _surfaces(admin)
     iid = db.run(
         "INSERT INTO inquiries (name, email, message, created_at) VALUES (?,?,?,?)",
@@ -255,7 +244,6 @@ def test_reports_counts_late_evening_bookings_and_leads_in_july(admin, new_york)
 
 
 def test_the_income_export_reconciles_with_the_collected_card(admin, new_york):
-    """The accountant totals the Paid rows. That total must be the card's figure."""
     with _invoice_payment(_INVOICE_CENTS), _booking_payment(_BOOKING_CENTS):
         now = _surfaces(admin)
     assert _paid_csv_cents(now["income"]) == now["card"] == now["in_range"]["cents"]

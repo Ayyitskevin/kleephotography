@@ -1,11 +1,3 @@
-"""Every studio date judgement reads studio._today(), the one monkeypatchable clock.
-
-Each test pins the clock to early 2020, years behind the real one, and seeds a
-row whose outcome flips between the two: what the pinned clock calls live, the
-real clock calls long expired. A module still reading the host clock (or
-SQLite's own 'now') fails here instead of drifting from the dashboard.
-"""
-
 import datetime as dt
 import re
 
@@ -139,8 +131,6 @@ def test_expiring_galleries_api_reads_the_studio_clock(pin, monkeypatch):
 
 
 def test_recent_press_api_reads_the_studio_clock_on_both_ends(pin, monkeypatch):
-    """The window's far end was SQLite's own 'now', so a hit dated after the
-    pinned day still counted as already published."""
     monkeypatch.setattr(config, "SHOTS_TOKEN", "clock-token")
     for outlet, published in (("Clock Past", "2020-01-05"), ("Clock Future", "2020-01-12")):
         db.run(

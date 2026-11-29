@@ -59,10 +59,6 @@ def _email_required(g) -> bool:
 
 
 def _require_zip_headroom() -> None:
-    """Same pre-write disk floor as the upload handlers, checked before any
-    route builds or queues a missing archive. A fresh visitor must not be able
-    to force an unbounded ZIP onto a full disk. An archive already on disk
-    still serves."""
     if shutil.disk_usage(config.DATA_DIR).free / 1e9 < config.MIN_FREE_GB:
         raise HTTPException(status_code=507, detail="low disk space — download refused")
 

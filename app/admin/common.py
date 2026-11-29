@@ -74,9 +74,6 @@ def doc_emails_on_record(doc_kind: str, doc_id: int) -> int:
     )["n"]
 
 
-# Every Stripe payment event the studio has collected: invoice payments and
-# pay-to-book reservations. app/digest.py sums the same two tables, so the money
-# pages and the weekly email must keep reading both.
 _COLLECTED = """SELECT created_at, amount_cents FROM payments
                 UNION ALL
                 SELECT created_at, amount_cents FROM booking_payments"""

@@ -128,15 +128,11 @@ def test_favorites_zip_refused_on_low_disk(client, monkeypatch):
         _cleanup(client, gid)
 
 
-# ── every archive route shares one disk floor ────────────────────────────────
-
 _Usage = collections.namedtuple("_Usage", "total used free")
 _ARCHIVES = ("favorites", "section", "zip")
 
 
 def _archive_gallery(client: TestClient, slug: str, nbytes: int) -> dict:
-    """One section of two favorited photos, so every archive route has a
-    bundle to make. Returns the gallery id and each route's URL."""
     gid = _seed_gallery(slug)
     sid = db.run("INSERT INTO sections (gallery_id, name) VALUES (?,?)", (gid, "All"))
     vid = _visitor(gid, f"{slug}-t1", f"{slug}@x.test")
@@ -169,8 +165,6 @@ def _drop_archive_gallery(client: TestClient, gid: int) -> None:
 
 @pytest.mark.parametrize("archive", _ARCHIVES)
 def test_uncached_archive_is_refused_on_low_disk(client, monkeypatch, archive):
-    """Bundles big enough to queue, so a missing guard shows up as an enqueued
-    job as well as a 200 wait page."""
     urls = _archive_gallery(client, f"lowdisk-{archive}", config.ZIP_INLINE_MAX_BYTES)
     monkeypatch.setattr(shutil, "disk_usage", lambda p: _Usage(0, 0, 0))
     try:
@@ -184,7 +178,6 @@ def test_uncached_archive_is_refused_on_low_disk(client, monkeypatch, archive):
 
 @pytest.mark.parametrize("archive", _ARCHIVES)
 def test_cached_archive_still_serves_on_low_disk(client, monkeypatch, archive):
-    """The floor guards new writes. A ZIP already on disk costs nothing to serve."""
     urls = _archive_gallery(client, f"cached-{archive}", 1024)
     monkeypatch.setattr(shutil, "disk_usage", lambda p: _Usage(10**15, 0, 10**15))
     try:

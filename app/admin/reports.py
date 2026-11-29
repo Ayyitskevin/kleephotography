@@ -66,8 +66,6 @@ def reports(request: Request, period: str = Query("ytd", alias="range")):
         period = "ytd"
     r_start, r_end = _range_bounds(period)
 
-    # The bounds are studio-clock dates, so every stored-UTC created_at below
-    # converts with 'localtime' before it is compared (see _range_bounds).
     collected = common.collected_in_range(r_start, r_end)
     outstanding = common.open_invoice_balance()
     booked = db.one(

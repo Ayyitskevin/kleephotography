@@ -87,10 +87,6 @@ def _range_bounds(key: str) -> tuple[str, str]:
 
 
 def _collected_rows(start: str, end: str):
-    """Real Stripe payment events in range, newest first: invoice payments and
-    pay-to-book reservations, the same events common.collected_in_range sums
-    for the Collected card. `d` rides out on the studio clock so the date a row
-    prints is the date that selected it."""
     return db.all_(
         """SELECT 'invoice' AS source, i.id AS ref_id, i.title AS title,
                   c.name AS client, c.company AS company,
