@@ -24,7 +24,7 @@ A wave is a priority group, not a gate. A PR starts when every PR it waits for h
 | PR | Slice | Change | Lane | Wave | Waits for | Status |
 | --- | --- | --- | --- | --- | --- | --- |
 | PR-1 | S0.1, S0.2 | One studio clock, one revenue read, one ZIP disk floor | green | 1 | nothing | `in-pr` |
-| PR-2 | S1.1 | Chunked, resumable gallery uploads | green | 1 | nothing | `planned` |
+| PR-2 | S1.1 | Chunked, resumable gallery uploads | green | 1 | nothing | `in-pr` |
 | PR-3 | S1.2 | Per-gallery download rules and paid-invoice originals | red | 1 | PR-1, PR-2 | `planned` |
 | PR-4 | S3.1 | Refunds, disputes, and Stripe fees in the ledger | red | 1 | PR-1 | `planned` |
 | PR-5 | S2.2 | Proposal to deposit in one flow, workspace opens the gallery | red | 2 | nothing | `planned` |
@@ -140,11 +140,11 @@ PR-1 leaves these gaps on purpose.
 
 ## PR-2 · Chunked, resumable gallery uploads
 
-Slice S1.1. Lane green. Wave 1. Status `planned`. Review-gated, because it changes the upload screen.
+Slice S1.1. Lane green. Wave 1. Status `in-pr`. Branch `cursor/v2-chunked-uploads-70de`. Review-gated, because it changes the upload screen.
 
-- [ ] Depends on nothing. Branch from `main` today.
-- [ ] Edits `app/admin/uploads.py`, `templates/admin/gallery.html`, `static/uploader.js` (new), `static/screening-admin.css`, `app/scheduler.py`, `tests/test_upload_chunks.py` (new), and `tests/js/uploader.test.mjs` (new).
-- [ ] Builds three upload routes under `/admin/galleries/{id}/uploads`.
+- [x] Depends on nothing. Branched from `main`.
+- [x] Edits `app/admin/uploads.py`, `templates/admin/gallery.html`, `static/uploader.js` (new), `static/screening.css`, `static/screening-admin.css`, `app/scheduler.py`, `tests/test_upload_chunks.py` (new), and `tests/js/uploader.test.mjs` (new).
+- [x] Builds three upload routes under `/admin/galleries/{id}/uploads`.
 	- `POST /admin/galleries/{id}/uploads/init` checks the gallery, section, extension, and `MIN_FREE_GB`. It returns an `upload_id` and stages the file under `DATA_DIR/tmp_uploads/{id}`.
 	- `PUT /admin/galleries/{id}/uploads/{upload_id}?offset=N` appends one chunk of at most 8 MB. It returns 409 when `N` is not the staged size, and a replay at the exact offset changes nothing.
 	- `POST /admin/galleries/{id}/uploads/{upload_id}/complete` checks the size, moves the file into `original/`, inserts the asset, queues its derivative job, and bumps `content_rev` in one `db.tx()`.
@@ -154,7 +154,7 @@ Slice S1.1. Lane green. Wave 1. Status `planned`. Review-gated, because it chang
 
 Verification:
 
-- [ ] **Unit.** A test sends `init`, 3 chunks, and `complete` for a 20 MB file. Pass when one `assets` row exists and the bytes in `original/` match the source. A replayed chunk returns 200 and changes nothing. A chunk at a wrong offset returns 409 and leaves `original/` and `assets` untouched.
+- [x] **Unit.** `tests/test_upload_chunks.py` sends `init`, 3 chunks, and `complete` for a 20 MB file. One `assets` row exists and the bytes in `original/` match the source. A replayed chunk returns 200 and changes nothing. A chunk at a wrong offset returns 409 and leaves `original/` and `assets` untouched. `node --test tests/js/uploader.test.mjs` covers the retry and the 3-file cap.
 - [ ] **Live.** Through the tunnel at `kleephotography.com`, upload a 250 MB MP4 to a draft gallery. Pass when no request body in the browser network panel exceeds 10 MB and the asset reaches `ready`. Cut the network for 10 seconds mid-file. Pass when only the failed chunk is sent again. Delete the draft gallery after.
 - [ ] **Perf.** The metric is upload throughput in MB per second. The probe is the live upload above, timed from drop to `ready`. Measure the baseline first, with the legacy uploader on `main` and a 90 MB file, the largest that passes the tunnel. The box fails when chunked throughput is below 80% of the baseline.
 
@@ -357,3 +357,4 @@ The review proposed these points. This file changes them for the reason given.
 - The review names `/admin/financials/export.csv` for S3.2. The route is `/admin/financials/income.csv`.
 - The review lists `app/public/gallery.py` under S2.2. The workspace route sets the cookie from `app/public/workspace.py`, so PR-5 stays off the gallery chain and branches from `main` today.
 - The review lists a magic `gallery_id` value of 0 for S4.3. The code has no such value. The values are the three listed under PR-12.
+- PR-2 also edits `static/screening.css`. The split test requires the admin sheet's tail to be the end of that file, so the drop-zone rules are repeated in both.
