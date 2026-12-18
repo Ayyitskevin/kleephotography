@@ -6,6 +6,8 @@ Prepared for Kevin · 12 November 2026 · planning timezone: America/New_York
 
 Kevin approved this direction for incremental implementation on 12 November 2026. This document is the in-repository roadmap; implement and verify one bounded change at a time. Deployment, provider activation, client communication and payment changes remain separately reviewed work.
 
+For the proposed cross-site sequence, see the [Mise v3 implementation plan](MISE-V3.md). The [handoff](MISE-V3-HANDOFF.md) records tested branches, open issues and the next reproducible checks.
+
 ## Implementation status
 
 - **Implemented in #166:** shared sales values/validation/identity rules in `app/sales/rules.py` and review-return navigation in `app/admin/prospect_context.py`. All prospect routes use these shared owners. Drafts and preferences no longer import the follow-up router; handoffs no longer import the capture router.
