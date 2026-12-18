@@ -50,6 +50,8 @@ These branches start from `e43839d`. None are merged. Hosted smoke still stops a
 | C4a | [#192](https://github.com/Ayyitskevin/kleephotography/pull/192) | `5c6be34` | Only an outbound message is a reply. Owner mail, a draft, and a conversion say no reply recorded. Integration failed once on the Home column pin, then that test passed. Unit, smoke, Node, and the rest of that integration run passed. |
 | T7 table | [#193](https://github.com/Ayyitskevin/kleephotography/pull/193) | `3076024` | `migrations/089_intake_receipts.sql` only. Contact does not write it. Full local gates. Activation is a separate review. |
 
+The six commits apply together on `e43839d` with no conflicts. That uncommitted tree passed ruff, 508 unit, 1,391 integration, 188 smoke, and 66 Node tests. It was not committed.
+
 ## Restart order and reproduced gaps
 
 1. **T7 activation after #193, separate review.** Put the validated contact, the receipt, the owner-email job, and the Notion job in one `db.tx()`, and dispatch after commit. Exact replay returns the stored success. A changed payload is a conflict. Forms with no key still create a new inquiry. Do not log the form or the key.
