@@ -18,6 +18,7 @@ from fastapi.responses import HTMLResponse
 from .. import config, db, inquiry_notify, mailer, notion_sync, security, sms
 from ..redirects import redirect_local
 from ..render import templates
+from .home_context import reply_evidence
 
 log = logging.getLogger("mise.admin.inbox")
 router = APIRouter(prefix="/admin/inbox", dependencies=[Depends(security.require_admin)])
@@ -310,13 +311,19 @@ def _active_ctx(inq) -> dict:
     # the "Open converted record" button to it so Kevin lands on the quote he just
     # made, not the parent project. Falls back to project/client for the other
     # convert paths, which spawn no proposal.
-    proposal_id = None
+    proposal = None
     if inq["converted_project_id"]:
-        row = db.one(
-            "SELECT id FROM proposals WHERE project_id=? ORDER BY id DESC LIMIT 1",
+        proposal = db.one(
+            "SELECT id, status FROM proposals WHERE project_id=? ORDER BY id DESC LIMIT 1",
             (inq["converted_project_id"],),
         )
-        proposal_id = row["id"] if row else None
+    proposal_id = proposal["id"] if proposal else None
+    replied = bool(
+        db.one(
+            "SELECT 1 AS x FROM messages WHERE inquiry_id=? AND direction='out' LIMIT 1",
+            (inq["id"],),
+        )
+    )
     return {
         "id": inq["id"],
         "name": inq["business"] or inq["name"] or "Unknown",
@@ -334,7 +341,10 @@ def _active_ctx(inq) -> dict:
         "converted_client_id": inq["converted_client_id"],
         "is_converted": bool(inq["converted_at"]),
         "is_dismissed": bool(inq["dismissed_at"]),
-        "is_replied": bool(inq["emailed"]),
+        "is_replied": replied,
+        "reply_evidence": reply_evidence(
+            inq, replied=replied, draft=bool(proposal and proposal["status"] == "draft")
+        ),
         "reply_subject": _reply_subject(inq),
         # Composer defaults to whichever channel the lead arrived on, and only
         # offers a channel the contact can actually receive on.
