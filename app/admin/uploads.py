@@ -1,12 +1,18 @@
+import errno
+import fcntl
+import hashlib
 import json
 import logging
+import os
 import re
 import shutil
 import time
 import uuid
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 
 from .. import config, db, jobs, security
@@ -112,6 +118,8 @@ def _commit_uploads(
     if staged:
         try:
             with db.tx() as con:
+                if not con.execute("SELECT id FROM galleries WHERE id=?", (gallery_id,)).fetchone():
+                    raise HTTPException(status_code=404, detail="unknown gallery")
                 if (
                     section_id is not None
                     and not con.execute(
@@ -159,14 +167,66 @@ def _staged_paths(upload_id: str) -> tuple[Path, Path]:
     return path_within(root, f"{upload_id}.part"), path_within(root, f"{upload_id}.json")
 
 
-def _read_meta(upload_id: str, gallery_id: int) -> tuple[dict, Path, Path]:
+@dataclass
+class _Upload:
+    meta: dict
+    meta_path: Path
+    part: Path
+    original: Path
+    complete: bool
+
+    @property
+    def path(self) -> Path:
+        return self.original if self.complete else self.part
+
+
+def _expired(meta_path: Path, part: Path) -> bool:
+    cutoff = time.time() - _STALE_SECONDS
+    return meta_path.stat().st_mtime < cutoff and (
+        not part.exists() or part.stat().st_mtime < cutoff
+    )
+
+
+@contextmanager
+def _disk_errors():
+    try:
+        yield
+    except OSError as exc:
+        if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+            raise HTTPException(status_code=507, detail="low disk space — upload refused") from exc
+        raise
+
+
+@contextmanager
+def _locked_upload(gallery_id: int, upload_id: str):
+    """The metadata inode is stable until sweep, including across worker restarts."""
     part, meta_path = _staged_paths(upload_id)
-    if not meta_path.is_file():
-        raise HTTPException(status_code=404, detail="unknown upload")
-    meta = json.loads(meta_path.read_text())
-    if meta["gallery_id"] != gallery_id:
-        raise HTTPException(status_code=404, detail="unknown upload")
-    return meta, part, meta_path
+    try:
+        with _disk_errors(), meta_path.open("rb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            # Stat by name after locking: sweep may have unlinked it while we waited.
+            if _expired(meta_path, part):
+                raise HTTPException(status_code=404, detail="unknown upload")
+            meta = json.load(lock)
+            if meta["gallery_id"] != gallery_id:
+                raise HTTPException(status_code=404, detail="unknown upload")
+            original = config.MEDIA_DIR / str(gallery_id) / "original" / (upload_id + meta["ext"])
+            # The stable stored name makes the asset itself the commit receipt.
+            # This also covers a process dying after commit but before part cleanup.
+            staged = part.is_file()
+            complete = False
+            if not staged or part.stat().st_size == meta["size"]:
+                complete = bool(
+                    db.one(
+                        "SELECT id FROM assets WHERE gallery_id=? AND stored=?",
+                        (gallery_id, original.name),
+                    )
+                )
+            if (complete and not original.is_file()) or (not complete and not staged):
+                raise HTTPException(status_code=404, detail="unknown upload")
+            yield _Upload(meta, meta_path, part, original, complete)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="unknown upload") from exc
 
 
 def _kind_for(filename: str) -> tuple[str, str, str]:
@@ -187,9 +247,12 @@ def _section_id(value) -> int | None:
     return value
 
 
+@_disk_errors()
 def _init_upload(gallery_id: int, section_id, filename: str, size) -> dict:
-    if isinstance(size, bool) or not isinstance(size, int) or size < 0:
+    if isinstance(size, bool) or not isinstance(size, int) or not 0 <= size < 2**63:
         raise HTTPException(status_code=400, detail="bad size")
+    if not isinstance(filename, str):
+        raise HTTPException(status_code=400, detail="bad filename")
     name, ext, kind = _kind_for(filename)
     section_id, _base = _upload_preflight(gallery_id, _section_id(section_id))
     upload_id = uuid.uuid4().hex
@@ -202,91 +265,139 @@ def _init_upload(gallery_id: int, section_id, filename: str, size) -> dict:
         "kind": kind,
         "size": size,
     }
-    part.write_bytes(b"")
-    meta_path.write_text(json.dumps(meta))
+    part.touch(exist_ok=False)
+    try:
+        with meta_path.open("x") as out:
+            json.dump(meta, out)
+    except OSError as exc:
+        part.unlink(missing_ok=True)
+        if exc.errno != errno.EEXIST:
+            meta_path.unlink(missing_ok=True)
+        raise
     return {"upload_id": upload_id, "chunk_bytes": CHUNK_BYTES}
 
 
-def _append_chunk(gallery_id: int, upload_id: str, offset: int, data: bytes) -> dict:
-    """Append one chunk, or accept an exact replay of the bytes already stored.
-
-    A lost response makes the client send the same offset again. When those
-    bytes are already the tail of the staged file, the retry changes nothing.
-    Any other offset is refused.
-    """
+def _append_chunk(
+    gallery_id: int, upload_id: str, offset: int, data: bytearray, digest: str | None = None
+) -> dict:
+    """Only the exact next range can write; older ranges must match byte for byte."""
     if offset < 0:
         raise HTTPException(status_code=409, detail="offset mismatch")
     if len(data) > CHUNK_BYTES:
         raise HTTPException(status_code=413, detail="chunk too large")
-    meta, part, _meta_path = _read_meta(upload_id, gallery_id)
-    have = part.stat().st_size
-    if offset == have:
-        if have + len(data) > meta["size"]:
+    if digest is not None:
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+            raise HTTPException(status_code=400, detail="bad chunk sha256")
+        if hashlib.sha256(data).hexdigest() != digest.lower():
+            raise HTTPException(status_code=409, detail="chunk sha256 mismatch")
+    with _locked_upload(gallery_id, upload_id) as session:
+        have = session.path.stat().st_size
+        end = offset + len(data)
+        if end <= have:
+            with session.path.open("rb") as inp:
+                inp.seek(offset)
+                if inp.read(len(data)) == data:
+                    return {"received": have}
+        if session.complete or offset != have or end > session.meta["size"]:
             raise HTTPException(status_code=409, detail="offset mismatch")
         if _free_gb() < config.MIN_FREE_GB:
             raise HTTPException(status_code=507, detail="low disk space — upload refused")
-        with part.open("ab") as out:
-            out.write(data)
-        return {"received": have + len(data)}
-    if offset < have and offset + len(data) == have:
-        with part.open("rb") as inp:
-            inp.seek(offset)
-            if inp.read(len(data)) == data:
-                return {"received": have}
-    raise HTTPException(status_code=409, detail="offset mismatch")
+        try:
+            with session.part.open("ab") as out:
+                out.write(data)
+        except OSError:
+            # A partial write (including a failed flush) must not advance the offset.
+            os.truncate(session.part, have)
+            raise
+        return {"received": end}
+
+
+def _promote(part: Path, original: Path) -> None:
+    """Keep the part available for rollback until the asset transaction commits."""
+    try:
+        os.link(part, original)
+    except FileExistsError:
+        # A previous process may have stopped between link and transaction.
+        if not part.samefile(original):
+            raise HTTPException(status_code=409, detail="original already exists")
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+        # A separately mounted media volume cannot share an inode with staging.
+        with part.open("rb") as src:
+            dst = original.open("xb")
+            try:
+                with dst:
+                    shutil.copyfileobj(src, dst)
+            except OSError:
+                original.unlink(missing_ok=True)
+                raise
 
 
 def _complete_upload(gallery_id: int, upload_id: str) -> dict:
-    meta, part, meta_path = _read_meta(upload_id, gallery_id)
-    if part.stat().st_size != meta["size"]:
-        raise HTTPException(status_code=409, detail="incomplete upload")
-    if _free_gb() < config.MIN_FREE_GB:
-        raise HTTPException(status_code=507, detail="low disk space — upload refused")
-    _base = config.MEDIA_DIR / str(gallery_id)
-    for sub in ("original", "web", "thumb"):
-        (_base / sub).mkdir(parents=True, exist_ok=True)
-    stored = f"{uuid.uuid4().hex}{meta['ext']}"
-    original = _base / "original" / stored
-    shutil.copyfile(part, original)
-    result = _commit_uploads(
-        gallery_id,
-        meta["section_id"],
-        [(meta["kind"], meta["filename"], stored, meta["size"])],
-        [original],
-        [],
-    )
-    part.unlink(missing_ok=True)
-    meta_path.unlink(missing_ok=True)
-    return result
+    with _locked_upload(gallery_id, upload_id) as session:
+        if session.complete:
+            session.part.unlink(missing_ok=True)
+            return {"accepted": 1, "rejected": []}
+        meta = session.meta
+        if session.part.stat().st_size != meta["size"]:
+            raise HTTPException(status_code=409, detail="incomplete upload")
+        if _free_gb() < config.MIN_FREE_GB:
+            raise HTTPException(status_code=507, detail="low disk space — upload refused")
+        original = session.original
+        _promote(session.part, original)
+        result = _commit_uploads(
+            gallery_id,
+            meta["section_id"],
+            [(meta["kind"], meta["filename"], original.name, meta["size"])],
+            [original],
+            [],
+        )
+        session.meta_path.touch()  # allow one recovery window after completion
+        session.part.unlink(missing_ok=True)
+        return result
 
 
 def sweep() -> int:
-    """Delete staged uploads whose newest part is older than 24 hours."""
+    """Expire staging and receipts, skipping active operations until the next tick."""
     root = config.DATA_DIR / "tmp_uploads"
     if not root.is_dir():
         return 0
-    cutoff = time.time() - _STALE_SECONDS
-    groups: dict[str, list[Path]] = {}
-    for path in root.iterdir():
-        if path.suffix not in {".part", ".json"}:
-            continue
-        groups.setdefault(path.name.split(".", 1)[0], []).append(path)
     removed = 0
-    for paths in groups.values():
-        newest = max(path.stat().st_mtime for path in paths)
-        if newest >= cutoff:
+    for path in root.iterdir():
+        if not _UPLOAD_ID.fullmatch(path.stem):
             continue
-        for path in paths:
-            path.unlink(missing_ok=True)
-            removed += 1
+        try:
+            if path.suffix == ".part" and not path.with_suffix(".json").exists():
+                # Initialization interrupted before publishing metadata.
+                if path.stat().st_mtime < time.time() - _STALE_SECONDS:
+                    path.unlink()
+                    removed += 1
+            elif path.suffix == ".json":
+                part = path.with_suffix(".part")
+                with path.open("rb") as lock:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    if _expired(path, part):
+                        if part.exists():
+                            part.unlink()
+                            removed += 1
+                        path.unlink()
+                        removed += 1
+        except (FileNotFoundError, BlockingIOError):
+            continue
     return removed
 
 
 @router.post("/galleries/{gallery_id}/uploads/init")
 async def upload_init(gallery_id: int, request: Request):
+    raw = bytearray()
+    async for frame in request.stream():
+        if len(raw) + len(frame) > 16 * 1024:
+            raise HTTPException(status_code=413, detail="upload metadata too large")
+        raw.extend(frame)
     try:
-        body = await request.json()
-    except Exception:
+        body = json.loads(raw)
+    except (ValueError, RecursionError):
         raise HTTPException(status_code=400, detail="expected json")
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="expected json")
@@ -299,6 +410,18 @@ async def upload_init(gallery_id: int, request: Request):
     )
 
 
+@router.get("/galleries/{gallery_id}/uploads/{upload_id}")
+def upload_status(gallery_id: int, upload_id: str, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    with _locked_upload(gallery_id, upload_id) as session, session.path.open("rb") as src:
+        return {
+            "received": os.fstat(src.fileno()).st_size,
+            "complete": session.complete,
+            "chunk_bytes": CHUNK_BYTES,
+            "sha256": hashlib.file_digest(src, "sha256").hexdigest(),
+        }
+
+
 @router.put("/galleries/{gallery_id}/uploads/{upload_id}")
 async def upload_chunk(gallery_id: int, upload_id: str, request: Request, offset: int = 0):
     length = request.headers.get("content-length")
@@ -307,12 +430,20 @@ async def upload_chunk(gallery_id: int, upload_id: str, request: Request, offset
             declared = int(length)
         except ValueError:
             raise HTTPException(status_code=400, detail="bad content-length")
+        if declared < 0:
+            raise HTTPException(status_code=400, detail="bad content-length")
         if declared > CHUNK_BYTES:
             raise HTTPException(status_code=413, detail="chunk too large")
-    data = await request.body()
-    if len(data) > CHUNK_BYTES:
-        raise HTTPException(status_code=413, detail="chunk too large")
-    return await run_in_threadpool(_append_chunk, gallery_id, upload_id, offset, data)
+    data = bytearray()
+    async for frame in request.stream():
+        if len(data) + len(frame) > CHUNK_BYTES:
+            raise HTTPException(status_code=413, detail="chunk too large")
+        data.extend(frame)
+    if length and len(data) != declared:
+        raise HTTPException(status_code=400, detail="bad content-length")
+    return await run_in_threadpool(
+        _append_chunk, gallery_id, upload_id, offset, data, request.headers.get("x-chunk-sha256")
+    )
 
 
 @router.post("/galleries/{gallery_id}/uploads/{upload_id}/complete")
