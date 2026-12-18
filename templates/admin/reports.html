@@ -86,8 +86,8 @@
 
     <div class="rep-col">
 
-      <section class="tc-card" aria-label="Top clients by lifetime value">
-        <h2>Top clients <span class="tc-sub">· by cash collected, all time</span></h2>
+      <section class="tc-card" aria-label="Top clients by invoice payments">
+        <h2>Top clients <span class="tc-sub">· by invoice payments, all time</span></h2>
         {% if top_clients %}
         {% for r in top_clients %}
         <a class="tc-row" href="/admin/studio/clients/{{ r.id }}">
@@ -97,7 +97,7 @@
         </a>
         {% endfor %}
         {% else %}
-        <p class="tc-empty">No payments collected yet — paying clients rank here once Stripe records a payment.</p>
+        <p class="tc-empty">Clients appear here after their first invoice payment.</p>
         {% endif %}
       </section>
 

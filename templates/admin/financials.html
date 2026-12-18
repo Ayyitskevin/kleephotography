@@ -1,8 +1,9 @@
 {% extends "admin/base_admin.html" %}
-{# Income — REAL data. Collected cash from the payments table; outstanding from
-   open invoices. Mise stores no sales tax and no Stripe processing fee, so
-   those columns read $0.00 / "—" honestly rather than fabricating numbers. The
-   export panel's Include/Format controls genuinely shape the CSV. #}
+{# Income — REAL data. Collected cash from invoice and booking payments;
+   outstanding from open invoices. Mise stores no sales tax and no Stripe
+   processing fee, so those columns read $0.00 / "—" honestly rather than
+   fabricating numbers. The export panel's Include/Format controls genuinely
+   shape the CSV. #}
 {% block topbar %}
 <div class="pgtop">
   <div class="pgtop-lead">
@@ -122,8 +123,8 @@
     </section>
   </div>
 
-  <p class="fin-note">Collected cash is the truth here — every row in <b>Paid</b> is a
-    real Stripe payment event. Mise doesn't store sales tax or processing fees, so those
-    columns stay honest ($0.00 / —); your Stripe dashboard has the exact fee per charge.</p>
+  <p class="fin-note"><b>Paid</b> includes invoice payments recorded online or offline
+    and booking fees. Sales tax and processing fees are not tracked here.
+    Check Stripe for fees on online payments.</p>
 </div>
 {% endblock %}

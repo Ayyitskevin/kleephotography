@@ -128,6 +128,75 @@ def test_favorites_zip_refused_on_low_disk(client, monkeypatch):
         _cleanup(client, gid)
 
 
+_Usage = collections.namedtuple("_Usage", "total used free")
+_ARCHIVES = ("favorites", "section", "zip")
+
+
+def _archive_gallery(client: TestClient, slug: str, nbytes: int) -> dict:
+    gid = _seed_gallery(slug)
+    sid = db.run("INSERT INTO sections (gallery_id, name) VALUES (?,?)", (gid, "All"))
+    vid = _visitor(gid, f"{slug}-t1", f"{slug}@x.test")
+    for name in ("one.jpg", "two.jpg"):
+        aid = _seed_asset(gid, name)
+        db.run("UPDATE assets SET section_id=?, bytes=? WHERE id=?", (sid, nbytes, aid))
+        db.run("INSERT INTO favorites (visitor_id, asset_id) VALUES (?,?)", (vid, aid))
+    _auth(client, gid, f"{slug}-t1")
+    return {
+        "gid": gid,
+        "favorites": f"/g/{slug}/download/favorites",
+        "section": f"/g/{slug}/download/section/{sid}",
+        "zip": f"/g/{slug}/download/zip",
+    }
+
+
+def _archive_jobs(gid: int) -> int:
+    return db.one(
+        """SELECT COUNT(*) AS n FROM jobs WHERE kind IN ('zip_build','zip_subset')
+           AND json_extract(payload,'$.gallery_id')=?""",
+        (gid,),
+    )["n"]
+
+
+def _drop_archive_gallery(client: TestClient, gid: int) -> None:
+    db.run("DELETE FROM jobs WHERE json_extract(payload,'$.gallery_id')=?", (gid,))
+    db.run("DELETE FROM sections WHERE gallery_id=?", (gid,))
+    _cleanup(client, gid)
+
+
+@pytest.mark.parametrize("archive", _ARCHIVES)
+def test_uncached_archive_is_refused_on_low_disk(client, monkeypatch, archive):
+    urls = _archive_gallery(client, f"lowdisk-{archive}", config.ZIP_INLINE_MAX_BYTES)
+    monkeypatch.setattr(shutil, "disk_usage", lambda p: _Usage(0, 0, 0))
+    try:
+        r = client.get(urls[archive])
+        assert r.status_code == 507
+        assert _archive_jobs(urls["gid"]) == 0
+        assert list(config.ZIP_DIR.glob(f"g{urls['gid']}-*.zip")) == []
+    finally:
+        _drop_archive_gallery(client, urls["gid"])
+
+
+@pytest.mark.parametrize("archive", _ARCHIVES)
+def test_cached_archive_still_serves_on_low_disk(client, monkeypatch, archive):
+    urls = _archive_gallery(client, f"cached-{archive}", 1024)
+    monkeypatch.setattr(shutil, "disk_usage", lambda p: _Usage(10**15, 0, 10**15))
+    try:
+        r = client.get(urls[archive])
+        if archive == "zip":
+            assert "Packing your export" in r.text
+            for _ in range(100):
+                if client.get(f"{urls['zip']}/status").json()["ready"]:
+                    break
+                time.sleep(0.05)
+        else:
+            assert r.headers["content-type"] == "application/zip"
+        monkeypatch.setattr(shutil, "disk_usage", lambda p: _Usage(0, 0, 0))
+        r = client.get(urls[archive])
+        assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    finally:
+        _drop_archive_gallery(client, urls["gid"])
+
+
 # ── favorites / section ZIP: oversized bundles leave the request path ────────
 
 
