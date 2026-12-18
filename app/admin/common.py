@@ -7,6 +7,7 @@ from pathlib import Path
 from fastapi.concurrency import run_in_threadpool
 
 from .. import db
+from ..invoice_balance import OUTSTANDING_CENTS
 
 
 async def save_upload(file, dest: Path) -> int:
@@ -50,10 +51,8 @@ def open_invoice_balance():
     figure behind the studio/reports/activity/financials 'outstanding' widgets.
     A deposit_paid invoice owes (total - deposit); sent/viewed owe the full total."""
     return db.one(
-        """SELECT COUNT(*) AS n, COALESCE(SUM(CASE
-             WHEN status='deposit_paid' THEN total_cents - deposit_cents
-             ELSE total_cents END), 0) AS cents
-           FROM invoices WHERE status IN ('sent','viewed','deposit_paid')"""
+        f"""SELECT COUNT(*) AS n, COALESCE(SUM({OUTSTANDING_CENTS}), 0) AS cents
+            FROM invoices i WHERE i.status IN ('sent','viewed','deposit_paid')"""
     )
 
 

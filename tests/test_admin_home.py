@@ -143,6 +143,7 @@ _ROW_KEYS = {
         "title",
         "total_cents",
         "deposit_cents",
+        "outstanding_cents",
         "status",
         "due_date",
         "client_name",
@@ -273,6 +274,41 @@ def test_home_publishes_exactly_this_set_of_context_keys(admin_client, seeded_da
     """The whole context surface, named. Anything added or dropped fails here."""
     ctx = admin_client.get("/admin/home").context
     assert set(ctx) - _FRAMEWORK_KEYS == _HOME_KEYS
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("status", "total", "deposit", "expected"),
+    [
+        ("sent", 200000, 50000, "$2,000.00 outstanding"),
+        ("deposit_paid", 200001, 50000, "$1,500.01 outstanding"),
+        ("viewed", 1, 0, "$0.01 outstanding"),
+        ("deposit_paid", 50000, 50000, None),
+        ("sent", 0, 0, None),
+    ],
+)
+def test_overdue_card_shows_only_unpaid_balance(
+    admin_client, seeded_dashboard, status, total, deposit, expected
+):
+    iid = db.one("SELECT id FROM invoices WHERE slug='ctx-pin-overdue'")["id"]
+    db.run(
+        "UPDATE invoices SET status=?, total_cents=?, deposit_cents=? WHERE id=?",
+        (status, total, deposit, iid),
+    )
+    if status == "deposit_paid":
+        db.run(
+            "INSERT INTO payments (invoice_id, kind, amount_cents) VALUES (?, 'deposit', ?)",
+            (iid, deposit),
+        )
+    ctx = admin_client.get("/admin/home").context
+    cards = [c for c in ctx["on_deck"] if c["key"] == f"inv_overdue:{iid}"]
+    if expected is None:
+        assert not cards
+        assert all(i["id"] != iid for i in ctx["open_invoices"])
+    else:
+        assert len(cards) == 1
+        assert expected in cards[0]["title"]
+        assert cards[0]["badge"] == "LATE"
 
 
 @pytest.mark.integration
