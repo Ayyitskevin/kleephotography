@@ -1510,3 +1510,14 @@ html.nav-menu-enhanced .sr .nav-mobile {
 .sr .sr-screen-empty { position: absolute; left: 28px; bottom: 64px; display: flex;
   flex-direction: column; gap: var(--sr-s2); max-width: 46ch; color: var(--sr-ink-mute);
   font-size: var(--sr-text-sm); }
+
+/* Chunked gallery upload. Admin-only. Repeated here so the admin sheet's tail
+   stays the end of this file (tests/test_css_split.py). */
+.sr-admin .sr-up-drop { border: 1px dashed var(--sr-line); padding: var(--sr-s4);
+  text-align: center; color: var(--sr-ink-mute); cursor: pointer; }
+.sr-admin .sr-up-drop.is-over { border-color: var(--sr-amber); color: var(--sr-ink); }
+.sr-admin .sr-up-queue { list-style: none; margin: var(--sr-s3) 0 0; padding: 0;
+  display: flex; flex-direction: column; gap: var(--sr-s2); }
+.sr-admin .sr-up-file { display: flex; flex-direction: column; gap: 4px;
+  font-size: var(--sr-text-sm); }
+.sr-admin .sr-up-file progress { width: 100%; height: 6px; }
