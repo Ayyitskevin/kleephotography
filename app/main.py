@@ -43,6 +43,7 @@ from .admin import (
     galleries,
     gallery_sections,
     inbox,
+    integrity,
     invoices,
     licenses,
     portals,
@@ -472,6 +473,7 @@ async def healthz(request: Request):
 for r in (
     auth.router,
     galleries.router,
+    integrity.router,
     gallery_sections.router,
     uploads.router,
     activity.router,
