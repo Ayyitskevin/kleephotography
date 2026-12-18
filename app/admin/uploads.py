@@ -210,7 +210,9 @@ def _locked_upload(gallery_id: int, upload_id: str):
             meta = json.load(lock)
             if meta["gallery_id"] != gallery_id:
                 raise HTTPException(status_code=404, detail="unknown upload")
-            original = config.MEDIA_DIR / str(gallery_id) / "original" / (upload_id + meta["ext"])
+            original = path_within(
+                config.MEDIA_DIR, str(gallery_id), "original", upload_id + meta["ext"]
+            )
             # The stable stored name makes the asset itself the commit receipt.
             # This also covers a process dying after commit but before part cleanup.
             staged = part.is_file()
