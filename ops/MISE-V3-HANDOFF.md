@@ -1,8 +1,8 @@
 # Mise v3 handoff
 
-## Paste into the next coding session
+## Grok continuation prompt — paste into the next coding session
 
-> Continue Mise v3. Read `AGENTS.md`, `ops/MISE-V3.md`, this handoff, then the relevant existing spec. Fetch `origin main`, inspect local changes and check linked PR heads, reviews and merge status. Reuse open branches for fixes. Do not recreate a merged feature or assume that a PR shipped. Pick the first eligible unfinished packet, reproduce the stated failure on scratch data, implement the smallest complete change, and run the gates below. Record evidence, next step and remaining risks in the PR before moving on. No merges, deploys, production tests, customer contact or spending. If a required human decision is pending, work on the next independent packet.
+> Continue Mise v3.1. Read `AGENTS.md`, `ops/MISE-V3.md`, `ops/MISE-V3.1.md`, this handoff, then the relevant existing spec. Fetch `origin main`, inspect local changes and check linked PR heads, reviews and merge status. Reuse open branches for fixes. Do not recreate a merged feature or assume that a PR shipped. Pick the first eligible unfinished packet in v3.1 order, reproduce the stated failure on scratch data, implement the smallest complete change, and run the gates below. Record evidence, next step and remaining risks in the PR before moving on. No merges, deploys, production tests, customer contact or spending. If a required human decision is pending, work on the next independent packet.
 
 The repo is the handoff. No chat history, model-specific plugin, local absolute path or existing test database should be required. If this file isn't on main yet, read it and `MISE-V3.md` from `cursor/mise-v3-playbook-70de`.
 
@@ -10,6 +10,7 @@ The repo is the handoff. No chat history, model-specific plugin, local absolute 
 git fetch origin main cursor/mise-v3-playbook-70de
 git show origin/cursor/mise-v3-playbook-70de:ops/MISE-V3-HANDOFF.md
 git show origin/cursor/mise-v3-playbook-70de:ops/MISE-V3.md
+git show origin/cursor/mise-v3-playbook-70de:ops/MISE-V3.1.md
 ```
 
 ## Checkpoint

@@ -2,6 +2,8 @@
 
 Start with [the handoff](MISE-V3-HANDOFF.md). This is the implementation contract, not a list of shipped features. Baseline: `main` at `e43839d` (sales workbench S2). Check the current tree before applying any step. A PR, passing CI, a merge and a production check are four different facts.
 
+Read [v3.1 — Studio intelligence](MISE-V3.1.md) before choosing work. Its order, additional packets and revised exits take precedence over the original sequence below.
+
 ## What success looks like
 
 1. A buyer sees relevant work, understands the starting price and supplies a brief once. Kevin can open a draft, see the source and correct it without committing to a rate.
