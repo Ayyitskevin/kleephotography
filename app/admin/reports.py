@@ -54,8 +54,8 @@ def _trend(cur: int, prior: int) -> dict:
 
 @router.get("", response_class=HTMLResponse)
 def reports(request: Request, period: str = Query("ytd", alias="range")):
-    """Read-only business analytics — the HoneyBook 'Reports' tab. Stripe
-    payment events (invoice payments and booking reservations, read through
+    """Read-only business analytics — the HoneyBook 'Reports' tab. Receipts
+    (online and offline invoice payments and booking reservations, read through
     common) are the truth for collected revenue; invoices give booked value and
     AR; inquiries give leads/conversion.
     The range pill (month/quarter/YTD/last-year — shared with the Income page)
@@ -68,35 +68,34 @@ def reports(request: Request, period: str = Query("ytd", alias="range")):
 
     collected = common.collected_in_range(r_start, r_end)
     outstanding = common.open_invoice_balance()
+    current = common.utc_bounds(r_start, r_end)
     booked = db.one(
         """SELECT COUNT(*) AS n, COALESCE(SUM(total_cents), 0) AS cents
            FROM invoices
            WHERE status != 'draft'
-             AND date(created_at, 'localtime') >= ?
-             AND date(created_at, 'localtime') < ?""",
-        (r_start, r_end),
+             AND created_at >= ? AND created_at < ?""",
+        current,
     )
     leads_range = db.one(
         """SELECT COUNT(*) AS n FROM inquiries
-           WHERE date(created_at, 'localtime') >= ?
-             AND date(created_at, 'localtime') < ?
+           WHERE created_at >= ? AND created_at < ?
              AND dismissed_at IS NULL""",
-        (r_start, r_end),
+        current,
     )["n"]
 
     # prior period (same kind, immediately before) for honest 'vs prior' deltas
     p_start, p_end = _prior_bounds(period)
     prior_collected = common.collected_in_range(p_start, p_end)["cents"]
+    prior = common.utc_bounds(p_start, p_end)
     prior_booked = db.one(
         "SELECT COUNT(*) AS n, COALESCE(SUM(total_cents),0) AS cents FROM invoices "
-        "WHERE status != 'draft' AND date(created_at, 'localtime') >= ? "
-        "AND date(created_at, 'localtime') < ?",
-        (p_start, p_end),
+        "WHERE status != 'draft' AND created_at >= ? AND created_at < ?",
+        prior,
     )
     prior_leads = db.one(
-        "SELECT COUNT(*) AS n FROM inquiries WHERE date(created_at, 'localtime') >= ? "
-        "AND date(created_at, 'localtime') < ? AND dismissed_at IS NULL",
-        (p_start, p_end),
+        "SELECT COUNT(*) AS n FROM inquiries WHERE created_at >= ? "
+        "AND created_at < ? AND dismissed_at IS NULL",
+        prior,
     )["n"]
 
     avg_val = round(booked["cents"] / booked["n"]) if booked["n"] else 0

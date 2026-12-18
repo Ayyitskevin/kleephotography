@@ -79,8 +79,16 @@ _COLLECTED = """SELECT created_at, amount_cents FROM payments
                 SELECT created_at, amount_cents FROM booking_payments"""
 
 
+def collected_last_week_cents() -> int:
+    """Rolling 168 hours in UTC, not the previous calendar week."""
+    return db.one(
+        f"""SELECT COALESCE(SUM(amount_cents), 0) AS cents FROM ({_COLLECTED})
+            WHERE created_at BETWEEN datetime('now', '-7 days') AND datetime('now')"""
+    )["cents"]
+
+
 def collected_by_month() -> dict[str, dict[str, int]]:
-    """Cash collected per YYYY-MM from Stripe payment events (the source of
+    """Cash collected per YYYY-MM from invoice and booking receipts (the source of
     truth for revenue — an invoice total stamped by paid_at counts a
     deposit-paid-but-still-open invoice as zero).
 
@@ -104,6 +112,16 @@ def collected_by_month() -> dict[str, dict[str, int]]:
     }
 
 
+def utc_bounds(start: str, end: str) -> tuple[str, str]:
+    """Match SQLite 'localtime' but convert only the two local midnights.
+
+    Resolve them independently: a daylight-saving day need not last 24 hours.
+    """
+    lo = dt.datetime.fromisoformat(start).astimezone(dt.UTC)
+    hi = dt.datetime.fromisoformat(end).astimezone(dt.UTC)
+    return lo.strftime("%Y-%m-%d %H:%M:%S"), hi.strftime("%Y-%m-%d %H:%M:%S")
+
+
 def collected_in_range(start: str, end: str) -> dict[str, int]:
     """Cash collected between two studio-clock ISO dates, end exclusive, as
     {"cents": ..., "n": ...}. Same events and same 'localtime' day rule as
@@ -111,9 +129,8 @@ def collected_in_range(start: str, end: str) -> dict[str, int]:
     r = db.one(
         f"""SELECT COALESCE(SUM(amount_cents), 0) AS cents, COUNT(*) AS n
             FROM ({_COLLECTED})
-            WHERE date(created_at, 'localtime') >= ?
-              AND date(created_at, 'localtime') < ?""",
-        (start, end),
+            WHERE created_at >= ? AND created_at < ?""",
+        utc_bounds(start, end),
     )
     return {"cents": r["cents"], "n": r["n"]}
 

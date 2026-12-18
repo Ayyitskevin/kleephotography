@@ -112,15 +112,15 @@ A rename is safe only while the file has never run on production. `ops/MIGRATION
 
 ## PR-1 · One studio clock, one revenue read, one disk floor
 
-Slices S0.1 and S0.2. Lane green. Wave 1. Status `in-pr`. Branch `cursor/v2-phase0-truth-and-integrity-70de`.
+Slices S0.1 and S0.2. Lane red (financial reporting). Wave 1. Status `in-pr`. Branch `cursor/v2-phase0-truth-and-integrity-70de`.
 
-PR-1 reads money and writes none, so it is in the green lane. It still goes through review, because the Collected figure and `income.csv` change for the accountant.
+PR-1 reads money and writes none. Review the Collected figure and `income.csv` before merging.
 
 - [x] Depends on nothing.
 - [x] Edits `app/admin/common.py`, `app/admin/financials.py`, `app/admin/reports.py`, `app/admin/galleries.py`, `app/public/gallery.py`, `app/public/downloads.py`, `app/gallery_reminders.py`, `app/review_requests.py`, `app/service_api.py`, `templates/admin/financials.html`, `tests/test_studio_clock.py`, `tests/test_collected_revenue.py`, `tests/test_public_security.py`, and this file.
 - [x] Builds one owner for each of three decisions.
 	- `studio._today()` replaces `dt.date.today()` in `public/gallery.is_expired`, `gallery_reminders.sweep`, `review_requests.sweep`, `admin/galleries.transfers`, `admin/galleries.create_transfer`, `service_api.galleries_expiring`, and `service_api.press_recent`. `press_recent` also binds its upper bound to that date instead of SQLite's `date('now', 'localtime')`.
-	- `common.collected_by_month()` and the new `common.collected_in_range(start, end)` read one `payments UNION ALL booking_payments` source and decide the day with `'localtime'`. The Financials card, ledger, and `income.csv`, and the Reports Revenue KPI, prior period, chart, and `revenue.csv` read only these two. The Reports booked and leads counts use the same `'localtime'` bounds. A booking payment prints in the ledger as `BK-0042` with no invoice link.
+	- `common.collected_by_month()`, `common.collected_in_range(start, end)` and Home's rolling 168-hour figure read `payments UNION ALL booking_payments`, including offline invoice receipts. `common.utc_bounds` converts each local midnight once for the ledger, current and prior reports, leads and bookings. A booking payment prints in the ledger as `BK-0042` with no invoice link.
 	- `downloads._require_zip_headroom()` returns 507 when free space is below `MIN_FREE_GB`. `download_favorites`, `download_section`, and `download_zip` call it before they build or queue a missing archive.
 - [ ] The result you see. A payment at 22:30 on 31 July in New York shows in July on Financials, Reports, `revenue.csv`, and `income.csv`. A reservation fee paid at booking shows in the Collected card, the ledger, and Reports revenue. On a full disk, all three ZIP routes refuse a new archive and still serve one already built.
 
@@ -128,14 +128,13 @@ Verification:
 
 - [x] **Unit.** `tests/test_collected_revenue.py`, `tests/test_studio_clock.py`, and the archive tests in `tests/test_public_security.py` pass in the unit and integration gates. Each new test failed on `main` before the fix, except two groups that pin behavior that already worked. Those are the favorites low-disk case and the cached-archive cases.
 - [ ] **Live.** After deploy, open `/admin/financials?range=ytd`, `/admin/reports?range=ytd`, `/admin/financials/income.csv?range=ytd`, and `/admin/reports/revenue.csv` on production. These are read-only pages. Pass when the Collected card, the sum of `Paid` rows in `income.csv`, and the sum of this year's rows in `revenue.csv` match to the cent, and the Reports Revenue KPI matches them to the dollar. Then run a local instance with `MISE_MIN_FREE_GB=100000` and request an uncached section ZIP. Pass when it returns 507 and the count of `zip_build` and `zip_subset` rows in `jobs` does not change.
-- [ ] **Perf.** The metric is p95 server time of `GET /admin/financials?range=ytd` and `GET /admin/reports?range=ytd`. The probe is 50 sequential `TestClient` requests per page against a scratch database with 5,000 `payments` rows and 1,000 `booking_payments` rows. Measure the baseline first, on `main` at `e43839d`. The box fails when either p95 rises more than 20% over its baseline.
+- [x] **Local performance.** 50 sequential `TestClient` GETs per page after warmup, 5,000 invoice and 1,000 booking receipts in the selected year. Main `e43839d` → candidate p95: `/admin/financials?range=ytd` 163.66 → 194.84 ms, `/admin/reports?range=ytd` 21.69 → 25.01 ms, `/admin/home` 22.22 → 24.38 ms. All within 20% in this run; Financials is close and renders 1,000 more rows. The initial Reports probe failed (21.46 → 32.36 ms) before moving timezone conversion out of per-row filters.
 
 PR-1 leaves these gaps on purpose.
 
-- Home's 7-day collected delta at `app/admin/home_context.py:127` sums `payments` alone. PR-4 moves it onto the read owner, because PR-4 changes what collected means for every reader.
+- Calendar dates still depend on the host timezone matching `MISE_TIMEZONE`. Test a UTC host with a New York studio in the separate v3 T4 review; the rolling seven-day metric is elapsed time, not a calendar week.
 - Client P&L at `/admin/financials/clients` and the Reports top-clients table rank invoice payments only. `bookings.client_id` is nullable, so a booking payment has no reliable client. PR-4 reworks Client P&L and decides how to attribute booking payments.
 - `app/admin/contracts.py:104` still calls `date.today()`. The file is red-light, so PR-5 moves it to `studio._today()`.
-- The prior-period queries in `reports()` use the same expressions as the current period. No test pins them directly.
 - A ZIP route on a low disk refuses even when a job for the same archive is already queued. The queued job still runs, and the next request after it finishes serves the file.
 
 ## PR-2 · Chunked, resumable gallery uploads
@@ -187,7 +186,7 @@ Slice S3.1. Lane red, because it changes the Stripe webhook and adds a migration
 	- A `payment_adjustments` table holds refunds and disputes, with `stripe_event_id UNIQUE`, `kind` (`refund`, `dispute`, or `dispute_won`), `amount_cents`, and `created_at`. It keys both payment tables, because PR-1 counts booking payments as collected cash.
 	- `payments` and `booking_payments` gain `stripe_fee_cents`.
 	- The webhook handles `charge.refunded` (full or partial) and `charge.dispute.created` once per event. It writes `audit_log` and sends a Telegram alert. An invoice whose net paid reaches 0 becomes `refunded`.
-	- The read owner in `app/admin/common.py` subtracts adjustments, so every surface PR-1 unified shows net cash. Home's 7-day delta and Client P&L move onto the read owner. Client P&L shows gross, Stripe fee, and net.
+	- The read owner in `app/admin/common.py` subtracts adjustments, including on Home's seven-day figure. Client P&L moves onto the read owner and shows gross, Stripe fee, and net.
 - [ ] The result you see. A $100 refund on a $500 payment shows $400 collected on Financials, Reports, Home, and both CSV files.
 
 Verification:

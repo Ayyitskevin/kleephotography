@@ -163,6 +163,7 @@
         </div>
         <p class="v4-fig">${{ "{:,.0f}".format(revenue.paid_cents / 100) }}
           <span>collected so far</span></p>
+        <p class="muted">${{ "{:,.2f}".format(kpi.collected_7d_cents / 100) }} collected in the last 7 days</p>
         <div class="v4-chart" role="img" aria-label="Collected by month, trailing six months">
           {% for m in revenue_months %}
           <div class="v4-month">
@@ -179,7 +180,7 @@
         </div>
         {% if recent_paid %}
         <div class="dash-money-paid">
-          <span class="lead">Recently paid</span>
+          <span class="lead">Recently paid invoices</span>
           {% for i in recent_paid %}
           <div class="dash-paid-row">
             <a href="/admin/studio/invoices/{{ i.id }}">{{ i.company or i.client_name }}</a>

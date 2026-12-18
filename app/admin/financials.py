@@ -62,10 +62,8 @@ def _initials(name: str) -> str:
 def _range_bounds(key: str) -> tuple[str, str]:
     """(start, end) ISO dates, end exclusive. Default quarter.
 
-    These come off the studio's wall clock, so every query that spends them
-    converts stored-UTC created_at with 'localtime' before comparing. Straight
-    string comparison would drop a payment taken late on the last evening of the
-    range — already tomorrow in UTC — out of the month it was collected in."""
+    Convert these local midnights with common.utc_bounds before comparing
+    to stored UTC timestamps."""
     today = studio._today()
     if key == "month":
         start = today.replace(day=1)
@@ -87,6 +85,7 @@ def _range_bounds(key: str) -> tuple[str, str]:
 
 
 def _collected_rows(start: str, end: str):
+    bounds = common.utc_bounds(start, end)
     return db.all_(
         """SELECT 'invoice' AS source, i.id AS ref_id, i.title AS title,
                   c.name AS client, c.company AS company,
@@ -95,8 +94,7 @@ def _collected_rows(start: str, end: str):
            JOIN invoices i ON i.id = pm.invoice_id
            JOIN projects p ON p.id = i.project_id
            JOIN clients  c ON c.id = p.client_id
-           WHERE date(pm.created_at, 'localtime') >= ?
-             AND date(pm.created_at, 'localtime') < ?
+           WHERE pm.created_at >= ? AND pm.created_at < ?
            UNION ALL
            SELECT 'booking' AS source, b.id AS ref_id, e.name AS title,
                   b.name AS client, NULL AS company,
@@ -104,10 +102,9 @@ def _collected_rows(start: str, end: str):
            FROM booking_payments bp
            JOIN bookings    b ON b.id = bp.booking_id
            JOIN event_types e ON e.id = b.event_type_id
-           WHERE date(bp.created_at, 'localtime') >= ?
-             AND date(bp.created_at, 'localtime') < ?
+           WHERE bp.created_at >= ? AND bp.created_at < ?
            ORDER BY d DESC""",
-        (start, end, start, end),
+        bounds + bounds,
     )
 
 
@@ -124,10 +121,9 @@ def _outstanding_rows(start: str, end: str):
            JOIN projects p ON p.id = i.project_id
            JOIN clients  c ON c.id = p.client_id
            WHERE i.status IN ('sent','viewed','deposit_paid')
-             AND date(i.created_at, 'localtime') >= ?
-             AND date(i.created_at, 'localtime') < ?
+             AND i.created_at >= ? AND i.created_at < ?
            ORDER BY i.created_at DESC""",
-        (start, end),
+        common.utc_bounds(start, end),
     )
 
 

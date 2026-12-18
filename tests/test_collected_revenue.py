@@ -39,8 +39,10 @@ def new_york(monkeypatch):
 
 
 @pytest.fixture
-def admin():
-    with TestClient(app) as c:
+def admin(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "receipts.db")
+    db.migrate()
+    with TestClient(app, client=("192.0.2.45", 50000)) as c:
         r = c.post("/admin/login", data={"password": config.ADMIN_PASSWORD}, follow_redirects=False)
         assert r.status_code == 303
         yield c
@@ -248,3 +250,57 @@ def test_the_income_export_reconciles_with_the_collected_card(admin, new_york):
         now = _surfaces(admin)
     assert _paid_csv_cents(now["income"]) == now["card"] == now["in_range"]["cents"]
     assert now["kpi"] == round(now["card"] / 100) * 100
+
+
+def test_home_counts_equal_offline_and_booking_receipts_once_each(admin):
+    with _invoice_payment(2501) as iid, _booking_payment(2501) as bid:
+        stamp = db.one("SELECT datetime('now', '-1 hour') AS stamp")["stamp"]
+        db.run(
+            "UPDATE payments SET stripe_event_id=NULL, created_at=? WHERE invoice_id=?",
+            (stamp, iid),
+        )
+        db.run("UPDATE booking_payments SET created_at=? WHERE booking_id=?", (stamp, bid))
+        page = admin.get("/admin/home")
+        assert page.context["kpi"]["collected_7d_cents"] == 5002
+        assert "$50.02 collected in the last 7 days" in page.text
+        db.run(
+            "UPDATE booking_payments SET created_at=datetime('now', '-169 hours') "
+            "WHERE booking_id=?",
+            (bid,),
+        )
+        assert admin.get("/admin/home").context["kpi"]["collected_7d_cents"] == 2501
+
+
+def test_prior_booking_and_current_offline_receipt_reconcile(admin, new_york):
+    with _invoice_payment(7500) as iid, _booking_payment(5000) as bid:
+        db.run("UPDATE payments SET stripe_event_id=NULL WHERE invoice_id=?", (iid,))
+        db.run(
+            "UPDATE booking_payments SET created_at='2026-07-01 02:30:00' WHERE booking_id=?",
+            (bid,),
+        )
+        current = _surfaces(admin)
+        assert current["months"] == {"2026-06": 5000, "2026-07": 7500}
+        assert _paid_csv_cents(current["income"]) == current["card"] == 7500
+        report = admin.get("/admin/reports?range=month")
+        assert report.context["kpis"][0]["trend"]["text"] == "▲ 50%"
+        assert "by invoice payments" in report.text
+        assert "Excludes booking fees" in admin.get("/admin/financials/clients").text
+
+
+@pytest.mark.parametrize(
+    "start,end,first,stop",
+    [
+        ("2026-03-08", "2026-03-09", "2026-03-08 05:00:00", "2026-03-09 04:00:00"),
+        ("2026-11-01", "2026-11-02", "2026-11-01 04:00:00", "2026-11-02 05:00:00"),
+    ],
+)
+def test_receipt_range_includes_only_the_local_day(admin, new_york, start, end, first, stop):
+    with _invoice_payment(2500) as iid, _booking_payment(5000) as bid:
+        db.run("UPDATE payments SET created_at=? WHERE invoice_id=?", (first, iid))
+        db.run("UPDATE booking_payments SET created_at=? WHERE booking_id=?", (stop, bid))
+        assert common.collected_in_range(start, end) == {"cents": 2500, "n": 1}
+        db.run(
+            "UPDATE booking_payments SET created_at=datetime(?, '-1 second') WHERE booking_id=?",
+            (stop, bid),
+        )
+        assert common.collected_in_range(start, end) == {"cents": 7500, "n": 2}
