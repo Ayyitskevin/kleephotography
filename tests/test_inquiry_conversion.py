@@ -34,7 +34,8 @@ def dispatched(tmp_path, monkeypatch):
 
 @pytest.fixture
 def admin(dispatched):
-    client = TestClient(app, follow_redirects=False)
+    # Keep these repeated logins out of the shared testclient rate-limit bucket.
+    client = TestClient(app, client=("192.0.2.42", 50000), follow_redirects=False)
     assert client.post("/admin/login", data={"password": config.ADMIN_PASSWORD}).status_code == 303
     yield client
     client.close()
