@@ -37,14 +37,32 @@ This is a dated snapshot, not a merge queue. Refresh against GitHub first. Start
 
 The listed local runs passed Ruff lint and format, with no skipped cases. Tests use synthetic data and simulated external services. No production verification, migration, provider activation, live messages or charges. Review each branch separately, then rerun on the combined tree after merging: F1 and T2 both touch admin financial reads.
 
+## v3.1 packets opened 2026-12-18
+
+These branches start from `e43839d`. None are merged. Hosted smoke still stops at the filelock audit until #185 is on main. Local gates are the evidence. Do not copy the lockfile into these branches.
+
+| Packet | PR | Tested SHA | What landed |
+| --- | --- | --- | --- |
+| T5a | [#188](https://github.com/Ayyitskevin/kleephotography/pull/188) | `bedbf41` | Confirmed bookings are scheduling rows. Issued invoices are labeled as invoices. An empty published gallery is Published. Revenue SQL is unchanged. Full local gates, then two extra assertions in `tests/test_metric_labels.py`. |
+| T6a | [#189](https://github.com/Ayyitskevin/kleephotography/pull/189) | `1b4852e` | Read-only `/admin/integrity`. No repair. Full local gates. |
+| W4 + W5a | [#190](https://github.com/Ayyitskevin/kleephotography/pull/190) | `31b2f87` | Specialty frame, or none. Reserve-a-shoot omits the gallery title. Delivery questions pass the public slug. Full local gates. Goldens were not regenerated. |
+| D3 first slice | [#191](https://github.com/Ayyitskevin/kleephotography/pull/191) | `f1aadb9` | Adding a take does not resend earlier numbers. Removal still renumbers later takes. Full local gates. Gallery paging is not done. |
+| C4a | [#192](https://github.com/Ayyitskevin/kleephotography/pull/192) | `5c6be34` | Only an outbound message is a reply. Owner mail, a draft, and a conversion say no reply recorded. Integration failed once on the Home column pin, then that test passed. Unit, smoke, Node, and the rest of that integration run passed. |
+| T7 table | [#193](https://github.com/Ayyitskevin/kleephotography/pull/193) | `3076024` | `migrations/089_intake_receipts.sql` only. Contact does not write it. Full local gates. Activation is a separate review. |
+
 ## Restart order and reproduced gaps
 
-1. **F3 after F2.** `static/uploader.js` still creates a queue per drop and retries PUT only. `GET /admin/galleries/{gallery_id}/uploads/{upload_id}` returns `{received,complete,chunk_bytes,sha256}`. The digest covers the whole stored prefix, so query it on recovery, not every chunk. Verify that prefix incrementally before resuming at `received`; use `X-Chunk-SHA256` for new chunks. A completed session needs no new init. A 404 after expiry is not evidence of a failed commit: offer a gallery check before restarting. Persist no file bytes. Add disconnect, reload and lost-response tests before claiming browser resume.
-2. **T4 after F1, separate calendar review.** Two receipts at 10:30 pm EDT on July 31, 2026 appeared in **August**, leaving July empty, with a UTC host and `MISE_TIMEZONE=America/New_York`. The `new_york` fixture changes the process timezone too, hiding the discrepancy. Test a UTC host without changing it to the business zone. `studio._today()` and `common.utc_bounds()` still use the host zone; monthly grouping and ledger display use SQLite `localtime`. Change all four together; keep the 168-hour metric in UTC.
-3. **D1 after T3.** Preserve the aggregate text export in `app/admin/activity.py` and add an explicit reviewer choice. Do not infer approval from progress.
-4. **C1 is independent.** If the parents above are still in review, start with [sales S3](SALES-WORKBENCH-SPEC.md#b-one-readable-prospect-history). Pin a backdated contact, task audit and handoff with the same recorded timestamp. Check ordering, deduplication and read-only pagination before sharing a partial between the two pages.
+1. **T7 activation after #193, separate review.** Put the validated contact, the receipt, the owner-email job, and the Notion job in one `db.tx()`, and dispatch after commit. Exact replay returns the stored success. A changed payload is a conflict. Forms with no key still create a new inquiry. Do not log the form or the key.
+2. **T4 after F1, separate calendar review.** Do not start it on main. Two receipts at 10:30 pm EDT on July 31, 2026 appeared in **August**, leaving July empty, with a UTC host and `MISE_TIMEZONE=America/New_York`. The `new_york` fixture changes the process timezone too, hiding the discrepancy. Test a UTC host without changing it to the business zone. `studio._today()` and `common.utc_bounds()` still use the host zone; monthly grouping and ledger display use SQLite `localtime`. Change all four together, and include F1's bound conversion so this does not redo that work. Keep the 168-hour metric in UTC.
+3. **T5b after T4, T1, and T6.** Drill-downs and cohorts. Do not start them on the T5a branch.
+4. **T6b is a human decision** on primary versus additional galleries before any writer changes.
+5. **C4b needs a business-hours decision** before any "overdue" label.
+6. **D3 paging** can follow #191. Cap a gallery page at 80 tiles only after measuring the three sizes again.
+7. **F3 after F2.** `static/uploader.js` still creates a queue per drop and retries PUT only. `GET /admin/galleries/{gallery_id}/uploads/{upload_id}` returns `{received,complete,chunk_bytes,sha256}`. The digest covers the whole stored prefix, so query it on recovery, not every chunk. Verify that prefix incrementally before resuming at `received`; use `X-Chunk-SHA256` for new chunks. A completed session needs no new init. A 404 after expiry is not evidence of a failed commit: offer a gallery check before restarting. Persist no file bytes. Add disconnect, reload and lost-response tests before claiming browser resume.
+8. **D1 after T3.** Preserve the aggregate text export in `app/admin/activity.py` and add an explicit reviewer choice. Do not infer approval from progress.
+9. **C1 is independent.** If the parents above are still in review, start with [sales S3](SALES-WORKBENCH-SPEC.md#b-one-readable-prospect-history). Pin a backdated contact, task audit and handoff with the same recorded timestamp. Check ordering, deduplication and read-only pagination before sharing a partial between the two pages.
 
-No other v3 packet is assumed complete. Independent options while waiting: C1 history, W1 specialty forms, P1 mobile shoot view or B4 renewal queue. Keep sales S3–S7 separate. Don't start a dependent migration on a speculative parent.
+C1 history remains independent and is specified in the sales workbench. W5b, W6, D1, and the rest of v3 stay behind the parents named in `ops/MISE-V3.1.md`. Don't start a dependent migration on a speculative parent.
 
 ## Local checks
 
