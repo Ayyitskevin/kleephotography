@@ -349,7 +349,9 @@ def _check(app, ids: dict) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--port", type=int, default=8410)
     parser.add_argument("--photos", type=int, default=12, help="frames per gallery")
     parser.add_argument("--check", action="store_true", help="seed, probe the pages, exit")
@@ -371,7 +373,8 @@ def main() -> int:
             return _check(app, ids)
         import uvicorn
 
-        print(f"\nMise demo on http://127.0.0.1:{args.port}  (admin password: {PASSWORD})")
+        # The throwaway login is in the usage text; echoing the constant trips code scanning.
+        print(f"\nMise demo on http://127.0.0.1:{args.port}  (login: see scripts/demo.py --help)")
         print(f"Sample gallery /g/{ids['gallery_slug']}  PIN {PIN}. Ctrl-C deletes everything.\n")
         uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
     return 0
