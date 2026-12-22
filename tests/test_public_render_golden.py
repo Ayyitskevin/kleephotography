@@ -83,6 +83,7 @@ def normalise(markup):
     say), normalise that named field only, never every YYYY-MM-DD on the page."""
     markup = re.sub(r' nonce="[^"]*"', "", markup)
     markup = re.sub(r"\?v=\d+", "?v=REV", markup)
+    markup = re.sub(r'(name="operation_key" value=")[^"]*"', r'\1KEY"', markup)
     return "\n".join(line.rstrip() for line in markup.splitlines()) + "\n"
 
 

@@ -1,4 +1,4 @@
-"""The intake receipt stores an identity and a digest, and contact does not write it yet."""
+"""The intake receipt stores an identity and a digest. A contact post with no key writes none."""
 
 import hashlib
 import sqlite3
@@ -40,7 +40,7 @@ def test_the_receipt_rejects_a_body_and_a_short_key(client):
         )
 
 
-def test_contact_does_not_write_a_receipt_yet(client, monkeypatch):
+def test_contact_without_a_key_does_not_write_a_receipt(client, monkeypatch):
     monkeypatch.setattr("app.public.site.jobs.dispatch", lambda *_: None)
     page = client.post(
         "/contact",
