@@ -103,6 +103,12 @@ make outcomes reproducible. Lifespan jobs/schedulers stay off and outbound socke
 connects are rejected. Browser contexts also reject off-origin requests and block
 service workers. Viewports have distinct fixture records and run serially.
 
+A separate sweep (`demo-sweep.mjs`, `npm run test:demo`) starts `scripts/demo.py`
+on 127.0.0.1:8411 and opens the marketing pages, every page a client is sent a link
+to, and every page in the admin navigation, with the same scan and no suppressed
+rules. Admin paths are read off the navigation, so a new page is covered once it is
+linked. Reading pages is all it does; it does not replace the journeys.
+
 From the repo root, with the Python dev lock installed in `.venv`:
 
 ```sh
@@ -113,6 +119,7 @@ npm audit --prefix tests/browser --audit-level=moderate
 cd tests/browser
 npx playwright install --with-deps chromium
 npm test
+npm run test:demo
 ```
 
 Run the browser installation/tests only in an environment that permits Chromium.

@@ -29,6 +29,10 @@ ROOT = Path(__file__).resolve().parent.parent
 PASSWORD = "demo"  # pragma: allowlist secret (throwaway loopback instance)
 PIN = "2468"
 PROD_PORT = 8400
+# Links a client is sent. The workspace and portal ask for the PIN first.
+CLIENT_PAGES = ["/i/demo-invoice-01", "/i/demo-invoice-02/receipt", "/i/demo-invoice-03"]
+CLIENT_PAGES += ["/p/demo-proposal-open", "/p/demo-proposal-accepted", "/c/demo-contract"]
+CLIENT_PAGES += ["/t/demo-testimonial", "/w/demo-workspace", "/portal/demo-portal"]
 
 # (tag, sky, ground, accent): enough to tell the specialties apart in a grid.
 SCENES = [
@@ -238,7 +242,7 @@ def seed(photos_per_gallery: int = 12) -> dict:
                 "deposit_cents, due_date, status, sent_at) VALUES (?,?,?,?,?,?,?,?,datetime('now'))",
                 (
                     projects[project],
-                    security.new_slug(),
+                    f"demo-invoice-{project + 1:02d}",
                     f"Invoice: {work[project][1]}",
                     items,
                     total,
@@ -253,6 +257,37 @@ def seed(photos_per_gallery: int = 12) -> dict:
             "INSERT INTO payments (invoice_id, amount_cents, kind) VALUES (?,?,?)",
             (invoices[invoice], cents, kind),
         )
+
+    # Everything a client is sent a link to, so those pages can be looked at too.
+    items = json.dumps([{"label": "Menu shoot", "qty": 1, "unit_cents": 240000}])
+    for slug, project, title, status in (
+        ("demo-proposal-open", 3, "Raw bar launch", "sent"),
+        ("demo-proposal-accepted", 0, "Autumn menu", "accepted"),
+    ):
+        db.run(
+            "INSERT INTO proposals (project_id, slug, title, intro, line_items, total_cents, "
+            "status, sent_at) VALUES (?,?,?,'Here is the plan we talked through.',?,240000,?,"
+            "datetime('now'))",
+            (projects[project], slug, title, items, status),
+        )
+    db.run(
+        "INSERT INTO contracts (project_id, slug, title, body, status, sent_at) "
+        "VALUES (?,'demo-contract',?,?,'sent',datetime('now'))",
+        (projects[5], "Listing agreement", "Synthetic agreement text.\n\nNothing here is real."),
+    )
+    db.run(
+        "UPDATE projects SET workspace_slug='demo-workspace', workspace_pin=?, "
+        "workspace_published=1 WHERE id=?",
+        (PIN, projects[0]),
+    )
+    db.run(
+        "INSERT INTO portals (client_id, slug, pin, published) VALUES (?,'demo-portal',?,1)",
+        (clients[0], PIN),
+    )
+    db.run(
+        "INSERT INTO testimonial_requests (slug, client_id, project_id) VALUES (?,?,?)",
+        ("demo-testimonial", clients[1], projects[1]),
+    )
 
     for name, email, message, service in (
         ("Dana Cole", "dana@cole.example", "Opening in spring, 20 dishes.", "Food & Beverage"),
@@ -283,7 +318,6 @@ def seed(photos_per_gallery: int = 12) -> dict:
         "project_id": projects[0],
         "client_id": clients[0],
         "invoice_id": invoices[2],
-        "invoice_slug": db.one("SELECT slug FROM invoices WHERE id=?", (invoices[2],))["slug"],
     }
 
 
@@ -291,7 +325,7 @@ def pages(ids: dict) -> tuple[list[str], list[str]]:
     """(public, admin) paths that together exercise the seeded data."""
     public = ["/", "/portfolio", "/work", "/work/demo-ridge-02", "/real-estate", "/portraits"]
     public += ["/food-beverage", "/services", "/about", "/contact", "/book", "/reels", "/press"]
-    public += [f"/g/{ids['gallery_slug']}", f"/i/{ids['invoice_slug']}"]
+    public += [f"/g/{ids['gallery_slug']}", *CLIENT_PAGES]
     admin = ["home", "galleries", f"galleries/{ids['gallery_id']}", "studio", "studio/clients"]
     admin += [f"studio/clients/{ids['client_id']}", f"studio/projects/{ids['project_id']}"]
     admin += [f"studio/invoices/{ids['invoice_id']}", "inbox", "financials", "reports"]
