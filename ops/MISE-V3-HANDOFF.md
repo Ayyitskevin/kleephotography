@@ -15,12 +15,12 @@ git show origin/cursor/mise-v3-playbook-70de:ops/MISE-V3.1.md
 
 ## Checkpoint
 
-This is a dated snapshot, not a merge queue. Refresh against GitHub first. `main` is `584bf13` as of 2026-12-22. [#185](https://github.com/Ayyitskevin/kleephotography/pull/185) is merged. Main now saves a public inquiry and its jobs together in `app/intake.py`. Do not copy the old lockfile into a feature branch. Refresh a branch by merging `main`.
+This is a dated snapshot, not a merge queue. Refresh against GitHub first. `main` is `ca5b78c` as of 2026-12-22. [#185](https://github.com/Ayyitskevin/kleephotography/pull/185) and [#178](https://github.com/Ayyitskevin/kleephotography/pull/178) are merged. Main now saves a public inquiry and its jobs together in `app/intake.py`, and gallery uploads can arrive in 8 MiB chunks. Do not copy the old lockfile into a feature branch. Refresh a branch by merging `main`.
 
 | Packet | Start here | Evidence still needed |
 | --- | --- | --- |
 | F1 | [Reporting and ZIPs](https://github.com/Ayyitskevin/kleephotography/pull/177) · `fb9bb8a` | Merged with `main`. Receipt sources reconciled. Review the accounting output and host timezone assumption. T4 remains separate. |
-| F2 | [Chunked uploads](https://github.com/Ayyitskevin/kleephotography/pull/178) · `c926558` | Merged with `main`. Server retry, offset, digest and cleanup implemented. Guarded path passed CodeQL. Browser resume is F3. |
+| F2 | [Chunked uploads](https://github.com/Ayyitskevin/kleephotography/pull/178) · merged `ca5b78c` | Kevin merged this. Browser resume is F3. |
 | T1 | [Inquiry conversion](https://github.com/Ayyitskevin/kleephotography/pull/184) · `5e22231` | `app/sales/inquiries.py` owns client/project/draft, receipt and job. Review 409s for ambiguous retries, manual pricing and non-destructive undo. |
 | T2 | [Balance display](https://github.com/Ayyitskevin/kleephotography/pull/183) · `4b5f335` | Read-only `app/invoice_balance.py`, Workspace and Home. Review requested vs received deposits. Missing historical receipts are not inferred from status. No change to checkout. |
 | T3 | [Reviewer progress](https://github.com/Ayyitskevin/kleephotography/commit/d4e69b504d900dac7451c7ace799fb3a66e2dcaa) · `cursor/proof-reviewer-70de` | Studio queue, gallery cards and section counts use one reviewer. Keep reminder policy separate. |
@@ -59,7 +59,7 @@ The six commits apply together on `e43839d` with no conflicts. That uncommitted 
 4. **T6b is a human decision** on primary versus additional galleries before any writer changes.
 5. **C4b needs a business-hours decision** before any "overdue" label.
 6. **D3 paging** can follow #191. Cap a gallery page at 80 tiles only after measuring the three sizes again.
-7. **F3 after F2.** `static/uploader.js` still creates a queue per drop and retries PUT only. `GET /admin/galleries/{gallery_id}/uploads/{upload_id}` returns `{received,complete,chunk_bytes,sha256}`. The digest covers the whole stored prefix, so query it on recovery, not every chunk. Verify that prefix incrementally before resuming at `received`; use `X-Chunk-SHA256` for new chunks. A completed session needs no new init. A 404 after expiry is not evidence of a failed commit: offer a gallery check before restarting. Persist no file bytes. Add disconnect, reload and lost-response tests before claiming browser resume.
+7. **F3 is now eligible.** F2 is on `main`. `static/uploader.js` still creates a queue per drop and retries PUT only. `GET /admin/galleries/{gallery_id}/uploads/{upload_id}` returns `{received,complete,chunk_bytes,sha256}`. The digest covers the whole stored prefix, so query it on recovery, not every chunk. Verify that prefix incrementally before resuming at `received`; use `X-Chunk-SHA256` for new chunks. A completed session needs no new init. A 404 after expiry is not evidence of a failed commit: offer a gallery check before restarting. Persist no file bytes. Add disconnect, reload and lost-response tests before claiming browser resume.
 8. **D1 after T3.** Preserve the aggregate text export in `app/admin/activity.py` and add an explicit reviewer choice. Do not infer approval from progress.
 9. **C1 is independent.** If the parents above are still in review, start with [sales S3](SALES-WORKBENCH-SPEC.md#b-one-readable-prospect-history). Pin a backdated contact, task audit and handoff with the same recorded timestamp. Check ordering, deduplication and read-only pagination before sharing a partial between the two pages.
 
