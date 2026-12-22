@@ -33,9 +33,10 @@ be your outage alarm. **Neither replaces the other; run both.**
 Point any external uptime service at `https://kleephotography.com/healthz` every
 1–5 minutes.
 
-**Assert on HTTP 200 and on the body being exactly `{"ok": true}`.** That is the
+**Assert on HTTP 200 and on the body being exactly `{"ok":true}`.** That is the
 whole public contract now and it is stable — the endpoint answers 503 with
-`{"ok": false}` when the database probe fails or times out. Asserting the body
+`{"ok":false}` when the database probe fails or times out. There is no space
+after the colon, so an exact match must not have one either. Asserting the body
 too is worth the extra line: it catches DNS or proxy misrouting to some *other*
 service that also happens to answer 200 on `/healthz`.
 
@@ -64,7 +65,7 @@ What the monitor reports says which half to look at:
 |---|---|---|
 | 530, `error code: 1033` | Cloudflare has no tunnel connected | the host's power, sleep and network, then `cloudflared`. Mise itself may be fine |
 | 502 / 504 | the tunnel is up, Mise is not answering | `mise.service`: crashed, wedged, or starved of memory |
-| 503, `{"ok": false}` | Mise is up, its database probe failed | disk space, then the `mise` journal |
+| 503, `{"ok":false}` | Mise is up, its database probe failed | disk space, then the `mise` journal |
 
 If the tunnel drops for hours and comes back by itself, suspect the **host** before
 `cloudflared`, which reconnects within seconds once it has a network. These are all

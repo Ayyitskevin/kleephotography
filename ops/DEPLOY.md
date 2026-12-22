@@ -69,7 +69,7 @@ they differ, so the last line's `active` is the restart's own result.
 
 ### Post-deploy spot checks
 
-- `curl -fsS https://kleephotography.com/healthz` → `{"ok": true}`. For the
+- `curl -fsS https://kleephotography.com/healthz` → `{"ok":true}`. For the
   detail (disk, backup age, queue depth) add
   `-H "Authorization: Bearer $MISE_HEALTHZ_TOKEN"` — see
   [`MONITORING.md`](MONITORING.md).
