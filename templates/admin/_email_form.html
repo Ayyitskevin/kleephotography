@@ -24,7 +24,7 @@
   {% endif %}
   <label>To <input type="email" name="to" value="{{ p.client_email or '' }}" required></label>
   <label>Subject <input type="text" name="subject" value="{{ email_subject }}" required></label>
-  <textarea name="message" rows="9" required>Hi {{ p.client_name.split(' ')[0] }},
+  <textarea name="message" rows="9" aria-label="Message" required>Hi {{ p.client_name.split(' ')[0] }},
 
 {{ email_intro }}
 

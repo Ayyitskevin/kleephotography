@@ -1,10 +1,9 @@
 import { test as base, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { baseURL } from './playwright.config.mjs';
 
 const root = '/admin/studio/prospects';
 export const test = base.extend({
-  page: async ({ context, page }, use) => {
+  page: async ({ baseURL, context, page }, use) => {
     const unexpected = [];
     await context.route('**/*', async route => {
       if (new URL(route.request().url()).origin !== baseURL) {
@@ -15,7 +14,10 @@ export const test = base.extend({
       }
     });
     const observe = tab => {
-      tab.on('pageerror', error => unexpected.push(error.message));
+      tab.on('pageerror', error => {
+        // Chromium rejects a cross-page fade when only one side opts in; the navigation is fine.
+        if (!error.message.startsWith('Transition was aborted')) unexpected.push(error.message);
+      });
       tab.on('response', response => {
         if (response.status() >= 500) unexpected.push(`${response.status()} ${response.url()}`);
       });

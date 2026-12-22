@@ -101,13 +101,13 @@
   <h2 id="brand">Brand assets</h2>
   <form method="post" action="/admin/studio/clients/{{ c.id }}/brand"
         enctype="multipart/form-data" class="inline-form">
-    <input type="file" name="files" multiple
+    <input type="file" name="files" multiple aria-label="Brand files to upload"
            accept=".pdf,.png,.jpg,.jpeg,.webp,.svg,.eps,.ai,.zip">
     <button type="submit">Upload</button>
   </form>
   {% if brand %}
   <table class="list">
-    <tr><th>File</th><th>Size</th><th>Added</th><th></th></tr>
+    <tr><th>File</th><th>Size</th><th>Added</th><th><span class="sr-only">Actions</span></th></tr>
     {% for b in brand %}
     <tr>
       <td><a href="/admin/studio/clients/{{ c.id }}/brand/{{ b.id }}">{{ b.filename }}</a></td>
@@ -132,7 +132,7 @@
     Swapping a logo won't re-render crops already cached on disk.</p>
   <form method="post" action="/admin/studio/clients/{{ c.id }}/kits"
         enctype="multipart/form-data" class="inline-form">
-    <input type="file" name="logo" accept=".png,.webp,.jpg,.jpeg" required>
+    <input type="file" name="logo" aria-label="Logo file" accept=".png,.webp,.jpg,.jpeg" required>
     <input type="text" name="label" placeholder="Label (optional)">
     <label>pos
       <select name="position">
@@ -148,7 +148,7 @@
   </form>
   {% if brand_kits %}
   <table class="list">
-    <tr><th>Logo</th><th>Settings</th><th>Active</th><th></th></tr>
+    <tr><th>Logo</th><th>Settings</th><th>Active</th><th><span class="sr-only">Actions</span></th></tr>
     {% for k in brand_kits %}
     <tr>
       <td><a href="/admin/studio/clients/{{ c.id }}/kits/{{ k.id }}/logo">{{ k.label or "logo" }}</a></td>
@@ -281,7 +281,7 @@
       <p class="muted">Platekit slug: <code>{{ platekit.slug or "—" }}</code>{% if platekit.status != "ok" %} · {{ platekit.message }}{% endif %}</p>
       {% if platekit.packs %}
       <table class="list">
-        <tr><th>Pack</th><th>Status</th><th>Recipe</th><th>Approved</th><th></th></tr>
+        <tr><th>Pack</th><th>Status</th><th>Recipe</th><th>Approved</th><th><span class="sr-only">Actions</span></th></tr>
         {% for pack in platekit.packs %}
         <tr>
           <td><a href="{{ pack.share_url }}" target="_blank" rel="noopener">{{ pack.title }}</a></td>

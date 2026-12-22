@@ -8,9 +8,9 @@ import pytest
 from fastapi import HTTPException
 
 from app.admin.studio import _redirect
-from app.public.downloads import _looks_like_email
 from app.redirects import STRIPE_CHECKOUT_HOSTS, redirect_https_allowlist, redirect_local
 from app.safe_path import path_within
+from app.validation import valid_email
 
 pytestmark = pytest.mark.unit
 
@@ -128,8 +128,8 @@ def test_email_gate_matches_the_old_pattern_without_quadratic_backtracking():
         "a@b.c\r",
     ]
     for sample in samples:
-        assert _looks_like_email(sample) == bool(_OLD_EMAIL.fullmatch(sample)), sample
+        assert valid_email(sample) == bool(_OLD_EMAIL.fullmatch(sample)), sample
     slow = "!@!." + "!." * 20000 + " "
     started = time.perf_counter()
-    assert _looks_like_email(slow) is False
+    assert valid_email(slow) is False
     assert time.perf_counter() - started < 0.05

@@ -4,7 +4,7 @@
    revenue + each client's SHARE of total collected instead of a fabricated
    profit/margin. The "P&L" framing waits on expense tracking. #}
 {% block topbar %}
-<div class="pgtop">
+<header class="pgtop">
   <div class="pgtop-lead">
     <h1>Client P&amp;L</h1>
     <p class="pgtop-sub">All-time invoice payments by client. Excludes booking fees.</p>
@@ -17,10 +17,10 @@
       {% endfor %}
     </div>
   </div>
-</div>
+</header>
 {% endblock %}
 {% block admin_body %}
-<div class="fin-wrap">
+<main class="fin-wrap">
   {% include "admin/_money_nav.html" %}
 
   <section class="fin-summary fin-summary-4">
@@ -34,7 +34,7 @@
   </section>
 
   <section class="fin-panel">
-    <div class="fin-tbl-scroll">
+    <div class="fin-tbl-scroll" role="region" aria-label="Income by client" tabindex="0">
       <table class="fin-tbl pnl-tbl">
         <thead><tr>
           <th>Client</th>
@@ -72,5 +72,5 @@
     including payments recorded offline. <b>Profit and
     margin need expense tracking</b> — blended rate, gear, travel, fees — which Mise
     doesn't capture yet, so they're left out rather than guessed.</p>
-</div>
+</main>
 {% endblock %}

@@ -9,6 +9,7 @@ from fastapi.responses import HTMLResponse
 from .. import audit, db, security, specialties
 from ..render import templates
 from ..sales import rules
+from ..validation import valid_email
 from . import prospect_context, prospect_followups
 
 router = APIRouter(prefix="/admin/studio/prospects", dependencies=[Depends(security.require_admin)])
@@ -52,22 +53,6 @@ def _form_values(
     }
 
 
-def _email_ok(value: str) -> bool:
-    """One @ and a dotted domain. Same addresses as the old pattern, read once.
-
-    ``[^@\\s]`` also matches ``.``, so ``[^@\\s]+\\.[^@\\s]+`` tried every dot
-    on a near-miss. Anything past the field limit is refused before that scan.
-    """
-    if not value or len(value) > LIMITS["email"] or any(ch.isspace() for ch in value):
-        return False
-    local, sep, domain = value.partition("@")
-    if not sep or not local or not domain or "@" in domain:
-        return False
-    # A dot counts when a character sits on both sides, so a trailing dot
-    # (``a@b.c.``) still matches and ``a@b.`` does not.
-    return "." in domain[1:-1]
-
-
 def _validate(values: dict) -> str | None:
     if not values["business"] or not values["source"]:
         return "Enter a business or venue and where you found it."
@@ -80,7 +65,7 @@ def _validate(values: dict) -> str | None:
         return "Choose one of the listed photography specialties."
     if values["qualification"] not in QUALIFICATIONS:
         return "Choose one of the listed qualifications."
-    if values["email"] and not _email_ok(values["email"]):
+    if values["email"] and not valid_email(values["email"]):
         return "Enter a complete email address, or leave it blank."
     phone = values["phone"]
     if phone and (
