@@ -3,7 +3,7 @@
 {# Mileage — REAL operator-entered trip log. No calendar auto-detect (fabricated);
    each trip is logged by hand. Deduction = miles × the IRS rate frozen per trip. #}
 {% block topbar %}
-<div class="pgtop">
+<header class="pgtop">
   <div class="pgtop-lead">
     <h1>Mileage</h1>
     <p class="pgtop-sub">Business miles, logged for the write-off · 2026 IRS rate {{ rate_cents }}¢/mi</p>
@@ -11,10 +11,10 @@
   <div class="pgtop-actions">
     <a class="pgtop-link" href="/admin/financials/mileage.csv">Export CSV &darr;</a>
   </div>
-</div>
+</header>
 {% endblock %}
 {% block admin_body %}
-<div class="fin-wrap">
+<main class="fin-wrap">
   {% include "admin/_money_nav.html" %}
 
   <section class="fin-summary fin-summary-4">
@@ -33,11 +33,11 @@
         <h2 class="fin-h2">Trip log</h2>
         <span class="fin-card-sub">{{ count }} trip{{ '' if count == 1 else 's' }}</span>
       </div>
-      <div class="fin-tbl-scroll">
+      <div class="fin-tbl-scroll" role="region" aria-label="Trip log" tabindex="0">
         <table class="fin-tbl">
           <thead><tr>
             <th>Date</th><th>Route</th><th>Purpose</th>
-            <th class="fin-num">Miles</th><th class="fin-num">Deduction</th><th></th>
+            <th class="fin-num">Miles</th><th class="fin-num">Deduction</th><th><span class="sr-only">Actions</span></th>
           </tr></thead>
           <tbody>
             {% for r in rows %}
@@ -81,5 +81,5 @@
   <p class="fin-note">Log each business trip by hand — the IRS requires a contemporaneous
     mileage record. Each trip freezes the rate it was logged at, so prior-year trips keep
     their year's rate even after the standard rate changes.</p>
-</div>
+</main>
 {% endblock %}
