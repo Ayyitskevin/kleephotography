@@ -19,6 +19,7 @@ import json
 import os
 import random
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -356,6 +357,9 @@ def main() -> int:
     if args.port == PROD_PORT:
         parser.error(f"port {PROD_PORT} is the production port; pick another")
 
+    # uvicorn re-raises SIGTERM once it has shut down; by default that ends the process
+    # before the directory below is removed.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     with tempfile.TemporaryDirectory(prefix="mise-demo-") as data_dir:
         _isolate(data_dir, args.port)
         from app import db
