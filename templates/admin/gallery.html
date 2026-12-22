@@ -65,7 +65,7 @@
       {% if not is_drop %}
       <form id="bulkform" method="post" action="/admin/galleries/{{ g.id }}/assets/bulk-section" class="gd-bulk">
         <span class="muted">Move checked to</span>
-        <select name="section_id">
+        <select name="section_id" aria-label="Move checked to section">
           <option value="">(no section)</option>
           {% for s in sections %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
         </select>
@@ -73,7 +73,7 @@
                 hx-post="/admin/galleries/{{ g.id }}/assets/bulk-section"
                 hx-target="#gd-masonry" hx-swap="outerHTML">Move</button>
         <span class="muted">· portfolio:</span>
-        <input type="text" name="portfolio_tag" list="tag-suggestions" placeholder="tag (optional)…"
+        <input type="text" name="portfolio_tag" list="tag-suggestions" placeholder="tag (optional)…" aria-label="Portfolio tag"
                style="width:9rem" title="Applied to the checked assets when starring; blank keeps existing tags">
         <button type="submit" class="sr-btn sr-btn--sm"
                 formaction="/admin/galleries/{{ g.id }}/assets/bulk-portfolio"
@@ -453,7 +453,7 @@
     {% endif %}
 
     <details id="g-upload" class="gd-panel">
-      <summary>Upload {{ 'files' if is_drop else 'photos &amp; videos' }}</summary>
+      <summary>Upload {{ 'files' if is_drop else 'photos & videos' }}</summary>
       <form id="upform" class="stack-form">
         {% if not is_drop %}
         <select name="section_id">
@@ -461,7 +461,7 @@
           {% for s in sections %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
         </select>
         {% endif %}
-        <input type="file" name="files" multiple
+        <input type="file" name="files" multiple aria-label="Files to upload"
                accept=".jpg,.jpeg,.png,.heic,.heif,.webp,.tif,.tiff,.mp4,.mov,.m4v,.avi,.mkv,.webm">
         <button type="submit">Upload</button>
         <progress id="upbar" max="100" value="0" hidden></progress>

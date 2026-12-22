@@ -93,6 +93,7 @@ templates.env.globals["contact_email"] = config.CONTACT_EMAIL
 templates.env.globals["business_phone"] = lambda: config.BUSINESS_PHONE
 templates.env.globals["business_hours"] = lambda: config.BUSINESS_HOURS
 templates.env.globals["business_geo"] = lambda: config.BUSINESS_GEO
+templates.env.globals["copyright_year"] = lambda: dt.datetime.now(ZoneInfo(config.TIMEZONE)).year
 templates.env.globals["plausible_domain"] = config.PLAUSIBLE_DOMAIN
 # Callables (not frozen bools) so the flags read current config per render —
 # tests monkeypatch app.config.SCREENING_ROOM / AERIALS_LIVE and see it stick.

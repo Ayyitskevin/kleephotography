@@ -13,7 +13,8 @@
   </div>
 </header>
 {% endblock %}
-{% block content %}
+{% block admin_body %}
+<main class="admin-main">
 <section class="panel">
   {% if just_sent %}
   <p class="admin-flash">Queued to {{ just_sent }} recipients — deliveries trickle out
@@ -64,4 +65,5 @@
     mini-session day.</p>
   {% endif %}
 </section>
+</main>
 {% endblock %}

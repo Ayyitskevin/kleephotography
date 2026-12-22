@@ -58,7 +58,7 @@
   {% endif %}
 </section>
 
-<main class="site-main flush-top sr-wrap">
+<div class="site-main flush-top sr-wrap">
   {% if assets %}
   <div class="portfolio-masonry">
     {% for a in assets %}
@@ -93,7 +93,7 @@
   {% else %}
   {% include "site/_empty_portfolio.html" %}
   {% endif %}
-</main>
+</div>
 
 {% if studies %}
 <section class="featured-clients sr-wrap sr-section" aria-label="Featured clients">

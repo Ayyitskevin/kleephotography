@@ -15,6 +15,8 @@ html { scroll-padding-top: var(--prospect-focus-top, 1rem); scroll-padding-botto
 .sr .sr-prospect-review { border-color: var(--sr-line); background: var(--sr-panel); }
 .admin-shell .sr-prospect-review li { margin: .75rem 0; overflow-wrap: anywhere; }
 .admin-shell .sr-prospects-table { overflow-x: auto; }
+/* the labelled wrapper scrolls, so the table must not become a second scroller */
+.admin-shell .sr-prospects-table table.list { display: table; overflow: visible; }
 .admin-shell .sr-prospects-table td { overflow-wrap: anywhere; max-width: 22rem; }
 .admin-shell .sr-prospect-activity { margin-bottom: 2.5rem; scroll-margin-top: 1rem; }
 .admin-shell .sr-handoff-card { padding: 1.25rem; border: 1px solid var(--line); margin-bottom: 1.5rem; max-width: 58rem; overflow-wrap: anywhere; }

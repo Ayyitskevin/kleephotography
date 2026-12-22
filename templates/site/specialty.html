@@ -24,7 +24,7 @@
 {% block sr_stock %} sr-{{ sp_key }}{% endblock %}
 {% block brand_chip %}{{ sp.feature }} — {{ sp.screen_name }}{% endblock %}
 {% block sticky_cta %}
-<div class="sticky-cta">
+<div class="sticky-cta" role="region" aria-label="Booking">
   <span class="sticky-cta-msg">Ready when you are.</span>
   <a class="sr-btn btn-gold" href="{{ book_url }}">{{ page.sr.cta }} &rarr;</a>
 </div>
@@ -75,7 +75,7 @@
       </figure>
       <div class="sr-aerialpass-copy">
         <p class="sr-mono">The Aerial Pass — new</p>
-        <h3>The lot, the roofline, <em>the whole street.</em></h3>
+        <h2>The lot, the roofline, <em>the whole street.</em></h2>
         <p>Drone stills and orbit clips flown the same visit as the interiors —
            acreage, roof condition, and how the property sits in its
            neighborhood. Cut straight into the walkthrough film.</p>

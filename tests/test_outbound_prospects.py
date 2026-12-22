@@ -14,6 +14,7 @@ from app import config, db, ratelimit
 from app.admin import prospect_context, prospects
 from app.main import app
 from app.sales import rules
+from app.validation import valid_email
 
 ROOT = "/admin/studio/prospects"
 FORM = {
@@ -128,7 +129,7 @@ _EMAIL_SAMPLES = (
 @pytest.mark.unit
 @pytest.mark.parametrize("sample", _EMAIL_SAMPLES)
 def test_email_rule_matches_the_previous_pattern(sample):
-    assert prospects._email_ok(sample) == bool(_PREVIOUS_EMAIL.fullmatch(sample))
+    assert valid_email(sample) == bool(_PREVIOUS_EMAIL.fullmatch(sample))
 
 
 @pytest.mark.unit
@@ -136,7 +137,7 @@ def test_email_rule_rejects_over_long_addresses():
     long_ok = ("a" * 250) + "@b.co"
     assert len(long_ok) > prospects.LIMITS["email"]
     assert _PREVIOUS_EMAIL.fullmatch(long_ok)
-    assert prospects._email_ok(long_ok) is False
+    assert valid_email(long_ok) is False
 
 
 @pytest.mark.unit
@@ -145,11 +146,11 @@ def test_pathological_email_returns_quickly():
     # quantifiers make that failure quadratic in the number of dots.
     slow = "!@!." + "!." * 20000 + " "
     started = time.perf_counter()
-    assert prospects._email_ok(slow) is False
+    assert valid_email(slow) is False
     assert time.perf_counter() - started < 0.05
     near = ("!@!." + "!." * 80 + " ")[: prospects.LIMITS["email"]]
     started = time.perf_counter()
-    assert prospects._email_ok(near) == bool(_PREVIOUS_EMAIL.fullmatch(near))
+    assert valid_email(near) == bool(_PREVIOUS_EMAIL.fullmatch(near))
     assert time.perf_counter() - started < 0.05
 
 

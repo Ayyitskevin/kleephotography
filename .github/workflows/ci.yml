@@ -86,9 +86,13 @@ jobs:
           .venv/bin/ruff check . --output-format=github
           .venv/bin/ruff format --check .
       - name: Audit runtime and development dependencies
+        # CVE-2026-137940: Pillow's ImageMath can crash on an integer divide by -1.
+        # No fixed release exists (13.0.0 is the latest) and Mise never imports
+        # ImageMath. Drop the ignore when a fixed Pillow ships; see
+        # ops/ENGINEERING-TOOLS.md.
         run: |
-          .venv/bin/pip-audit -r requirements.lock
-          .venv/bin/pip-audit -r requirements-dev.lock
+          .venv/bin/pip-audit -r requirements.lock --ignore-vuln CVE-2026-137940
+          .venv/bin/pip-audit -r requirements-dev.lock --ignore-vuln CVE-2026-137940
 
       - name: Scan Python for high-severity security defects
         # Medium findings are reviewed in the security audit; fail CI on high
@@ -188,6 +192,9 @@ jobs:
         run: |
           .venv/bin/python tests/browser/server.py --check
           npm test --prefix tests/browser
+      - name: Sweep the demo studio for overflow and accessibility regressions
+        if: ${{ !cancelled() }}
+        run: npm run test:demo --prefix tests/browser
       - name: Preserve synthetic screenshots, axe results and failure traces
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -172,7 +172,7 @@ def test_masonry_and_wrap_geometry_keep_their_literal_pixels():
     assert "column-gap: 10px" in rule("screening.css", ".sr .portfolio-masonry").body
     assert "padding: 0 48px" in rule("screening.css", ".sr .sr-wrap").body
     assert (
-        "padding: 0 16px"
+        "padding-inline: 16px"
         in rule("screening.css", ".sr .sr-wrap", ("@media (max-width: 700px)",)).body
     )
 
