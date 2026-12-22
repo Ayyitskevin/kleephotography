@@ -15,14 +15,12 @@ git show origin/cursor/mise-v3-playbook-70de:ops/MISE-V3.1.md
 
 ## Checkpoint
 
-This is a dated snapshot, not a merge queue. Refresh against GitHub first. Starting base `e43839d`, 2026-12-18.
-
-**Review the [development lock repair](https://github.com/Ayyitskevin/kleephotography/pull/185) first.** It passed all five hosted checks. The other branches inherited `filelock==4.2.1` from main, which fails the development audit before the hosted smoke tests start. Once the repair lands, refresh those branches and rerun CI. Do not bypass the audit or copy the fix into each feature.
+This is a dated snapshot, not a merge queue. Refresh against GitHub first. `main` is `584bf13` as of 2026-12-22. [#185](https://github.com/Ayyitskevin/kleephotography/pull/185) is merged. Main now saves a public inquiry and its jobs together in `app/intake.py`. Do not copy the old lockfile into a feature branch. Refresh a branch by merging `main`.
 
 | Packet | Start here | Evidence still needed |
 | --- | --- | --- |
-| F1 | [Reporting and ZIPs](https://github.com/Ayyitskevin/kleephotography/pull/177) · `86136b3` | Receipt sources reconciled and local p95 checked. Review the accounting output and host timezone assumption. T4 remains separate. |
-| F2 | [Chunked uploads](https://github.com/Ayyitskevin/kleephotography/pull/178) · `6253264` | Server retry, offset, digest and cleanup implemented. Guarded path passed CodeQL. Browser resume is F3. |
+| F1 | [Reporting and ZIPs](https://github.com/Ayyitskevin/kleephotography/pull/177) · `fb9bb8a` | Merged with `main`. Receipt sources reconciled. Review the accounting output and host timezone assumption. T4 remains separate. |
+| F2 | [Chunked uploads](https://github.com/Ayyitskevin/kleephotography/pull/178) · `c926558` | Merged with `main`. Server retry, offset, digest and cleanup implemented. Guarded path passed CodeQL. Browser resume is F3. |
 | T1 | [Inquiry conversion](https://github.com/Ayyitskevin/kleephotography/pull/184) · `5e22231` | `app/sales/inquiries.py` owns client/project/draft, receipt and job. Review 409s for ambiguous retries, manual pricing and non-destructive undo. |
 | T2 | [Balance display](https://github.com/Ayyitskevin/kleephotography/pull/183) · `4b5f335` | Read-only `app/invoice_balance.py`, Workspace and Home. Review requested vs received deposits. Missing historical receipts are not inferred from status. No change to checkout. |
 | T3 | [Reviewer progress](https://github.com/Ayyitskevin/kleephotography/commit/d4e69b504d900dac7451c7ace799fb3a66e2dcaa) · `cursor/proof-reviewer-70de` | Studio queue, gallery cards and section counts use one reviewer. Keep reminder policy separate. |
@@ -39,7 +37,7 @@ The listed local runs passed Ruff lint and format, with no skipped cases. Tests 
 
 ## v3.1 packets opened 2026-12-18
 
-These branches start from `e43839d`. None are merged. Hosted smoke still stops at the filelock audit until #185 is on main. Local gates are the evidence. Do not copy the lockfile into these branches.
+These branches started from `e43839d`. None are merged. #185 is on main. Branches that have not merged `main` still carry the old lockfile until they do. Local gates are the evidence. Do not copy the lockfile into these branches.
 
 | Packet | PR | Tested SHA | What landed |
 | --- | --- | --- | --- |
@@ -48,13 +46,14 @@ These branches start from `e43839d`. None are merged. Hosted smoke still stops a
 | W4 + W5a | [#190](https://github.com/Ayyitskevin/kleephotography/pull/190) | `31b2f87` | Specialty frame, or none. Reserve-a-shoot omits the gallery title. Delivery questions pass the public slug. Full local gates. Goldens were not regenerated. |
 | D3 first slice | [#191](https://github.com/Ayyitskevin/kleephotography/pull/191) | `f1aadb9` | Adding a take does not resend earlier numbers. Removal still renumbers later takes. Full local gates. Gallery paging is not done. |
 | C4a | [#192](https://github.com/Ayyitskevin/kleephotography/pull/192) | `5c6be34` | Only an outbound message is a reply. Owner mail, a draft, and a conversion say no reply recorded. Integration failed once on the Home column pin, then that test passed. Unit, smoke, Node, and the rest of that integration run passed. |
-| T7 table | [#193](https://github.com/Ayyitskevin/kleephotography/pull/193) | `3076024` | `migrations/089_intake_receipts.sql` only. Contact does not write it. Full local gates. Activation is a separate review. |
+| T7 table | [#193](https://github.com/Ayyitskevin/kleephotography/pull/193) | `4ea4cef` | Merged with `main`. `migrations/089_intake_receipts.sql` only. Contact does not write it. Full local gates. |
+| T7 activation | [#195](https://github.com/Ayyitskevin/kleephotography/pull/195) | `55bada8` | Stacked on #193. Contact writes the receipt. Exact replay returns the stored success. A changed payload is a conflict. A post with no key still creates one inquiry. Full local gates. |
 
 The six commits apply together on `e43839d` with no conflicts. That uncommitted tree passed ruff, 508 unit, 1,391 integration, 188 smoke, and 66 Node tests. It was not committed.
 
 ## Restart order and reproduced gaps
 
-1. **T7 activation after #193, separate review.** Put the validated contact, the receipt, the owner-email job, and the Notion job in one `db.tx()`, and dispatch after commit. Exact replay returns the stored success. A changed payload is a conflict. Forms with no key still create a new inquiry. Do not log the form or the key.
+1. **T7 activation is in review on #195.** Merge #193 first. Custom forms, prints, and reactivation are still T7b.
 2. **T4 after F1, separate calendar review.** Do not start it on main. Two receipts at 10:30 pm EDT on July 31, 2026 appeared in **August**, leaving July empty, with a UTC host and `MISE_TIMEZONE=America/New_York`. The `new_york` fixture changes the process timezone too, hiding the discrepancy. Test a UTC host without changing it to the business zone. `studio._today()` and `common.utc_bounds()` still use the host zone; monthly grouping and ledger display use SQLite `localtime`. Change all four together, and include F1's bound conversion so this does not redo that work. Keep the 168-hour metric in UTC.
 3. **T5b after T4, T1, and T6.** Drill-downs and cohorts. Do not start them on the T5a branch.
 4. **T6b is a human decision** on primary versus additional galleries before any writer changes.
