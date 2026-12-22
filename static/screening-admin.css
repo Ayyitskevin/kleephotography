@@ -359,6 +359,22 @@ body.sr-admin .admin-shell, body.sr-admin {
 .sr-admin .ib-row-name { color: var(--sr-cream); }
 .sr-admin .ib-row-time { color: var(--sr-ink-ghost); font-family: var(--sr-mono);
   font-size: 11px; }
+.sr-admin :is(.muted, .pb-map, .tpl-foot) a:not(.sr-btn) { text-decoration: underline; text-underline-offset: 3px; }
+
+/* reference: the cards were painted for the cream shell, so the deck's cream ink
+   disappeared into them */
+.sr-admin .rf-card, .sr-admin .rf-pricing { background: var(--sr-card);
+  border: 1px solid var(--sr-line-faint); border-radius: 0; }
+.sr-admin .rf-stage { border-left-color: var(--sr-line-strong); }
+.sr-admin .rf-dot { border-color: var(--sr-card); }
+.sr-admin .rf-price-row { border-top-color: var(--sr-line-faint); }
+.sr-admin .rf-price-item, .sr-admin .rf-stage-name { color: var(--sr-cream); }
+.sr-admin .rf-price-note, .sr-admin .rf-price-empty { color: var(--sr-ink-faint); }
+.sr-admin .rf-check { color: var(--sr-ok); }
+.sr-admin .pt-url, .sr-admin .pt-actions a { color: var(--sr-amber); }
+
+.sr-admin .ib-row.is-active .ib-row-time { color: var(--sr-ink-faint); }
+.sr-admin .ct-block-note a, .sr-admin .ct-preset-ratio { color: var(--sr-amber); }
 .sr-admin .ib-preview { color: var(--sr-ink-faint); }
 .sr-admin .ib-chan { border-radius: 0; font-family: var(--sr-mono); font-size: 11px;
   letter-spacing: 0.1em; text-transform: uppercase; }
@@ -513,7 +529,7 @@ body.sr-admin .admin-shell, body.sr-admin {
   .sr .nav-menu-btn { display: flex; }
 }
 @media (max-width: 700px) {
-  .sr .sr-wrap { padding: 0 16px; }
+  .sr .sr-wrap { padding-inline: 16px; }
   .sr .site-nav { padding: var(--sr-s4) var(--sr-s4); }
   .sr .nav-menu-btn,
   .sr .site-nav.scrolled + .nav-menu > .nav-menu-btn { top: 14px; right: 16px; }

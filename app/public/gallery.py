@@ -4,10 +4,11 @@ import logging
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
-from .. import audit, config, db, features, inquiry_notify, jobs, reopen_notify, security
+from .. import audit, config, db, features, intake, jobs, reopen_notify, security
 from ..gallery_comments import cascade_status, resolve_comment_parent, video_comment_thread
 from ..redirects import redirect_local
 from ..render import templates
+from ..validation import valid_email
 
 log = logging.getLogger("mise.public.gallery")
 router = APIRouter(prefix="/g")
@@ -289,7 +290,7 @@ def request_prints(
     if security.inquiry_throttled(ip, security.INQUIRY_BUCKET_FORM):
         raise HTTPException(status_code=429, detail="too many requests — try again shortly")
     email = (email or visitor["email"] or "").strip().lower()
-    if not email or "@" not in email:
+    if not valid_email(email):
         raise HTTPException(status_code=400, detail="an email is needed for the quote")
     # Count the REQUESTER's favourites, not the gallery's. A visitor row is
     # minted per device (every PIN success), so `f.visitor_id=?` alone would
@@ -324,13 +325,19 @@ def request_prints(
     lines.append(f"Gallery: {config.BASE_URL}/g/{g['slug']}")
     lines.append(f"Admin: {config.BASE_URL}/admin/galleries/{g['id']}")
     message = "\n\n".join(lines)
+    with db.tx() as con:
+        iid, job_ids = intake.record(
+            con,
+            {
+                "name": g["client_name"] or "Gallery client",
+                "email": email,
+                "message": message,
+                "kind": "prints",
+                "service": g["title"],
+            },
+        )
+    jobs.dispatch(job_ids)
     security.inquiry_record(ip, security.INQUIRY_BUCKET_FORM)
-    iid = db.run(
-        """INSERT INTO inquiries (name, email, message, kind, service)
-           VALUES (?,?,?,?,?)""",
-        (g["client_name"] or "Gallery client", email, message, "prints", g["title"]),
-    )
-    inquiry_notify.enqueue_owner_email(iid)
     log.info("print request for gallery %s (inquiry %s)", g["id"], iid)
     return redirect_local(f"/g/{slug}?prints=1")
 
@@ -369,7 +376,7 @@ def request_reactivation(
             status_code=429,
         )
     email = email.strip().lower()
-    if not email or "@" not in email:
+    if not valid_email(email):
         return templates.TemplateResponse(
             request,
             "public/expired.html",
@@ -384,13 +391,19 @@ def request_reactivation(
         f"Restore it by extending the expiry date: {config.BASE_URL}/admin/galleries/{g['id']}"
     )
     message = "\n\n".join(lines)
+    with db.tx() as con:
+        iid, job_ids = intake.record(
+            con,
+            {
+                "name": g["client_name"] or "Past client",
+                "email": email,
+                "message": message,
+                "kind": "reactivation",
+                "service": g["title"],
+            },
+        )
+    jobs.dispatch(job_ids)
     security.inquiry_record(ip, security.INQUIRY_BUCKET_FORM)
-    iid = db.run(
-        """INSERT INTO inquiries (name, email, message, kind, service)
-           VALUES (?,?,?,?,?)""",
-        (g["client_name"] or "Past client", email, message, "reactivation", g["title"]),
-    )
-    inquiry_notify.enqueue_owner_email(iid)
     log.info("reactivation request for gallery %s (inquiry %s)", g["id"], iid)
     return templates.TemplateResponse(request, "public/expired.html", done_ctx)
 

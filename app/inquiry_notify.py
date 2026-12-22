@@ -10,6 +10,7 @@ categories are privacy-safe codes only — never raw SMTP payloads or visitor PI
 from __future__ import annotations
 
 import logging
+import re
 
 from . import alerts, config, db, jobs, mailer
 
@@ -21,6 +22,12 @@ _IN_FLIGHT_STALE_SECONDS = 300
 FAIL_SMTP = "smtp_error"
 FAIL_MAILER_OFF = "mailer_not_configured"
 FAIL_UNKNOWN = "unknown"
+
+# The acknowledgement goes to whatever address was typed, so it must not carry a
+# stranger's words to a stranger. A name that reads like a link or runs long is
+# left out of the greeting; the studio's own copy still shows it as typed.
+_NOT_A_NAME = re.compile(r"https?:|www\.|[/<>@]|\.\w{2,}", re.IGNORECASE)
+_MAX_GREETING = 60
 
 
 def enqueue_owner_email(inquiry_id: int) -> int | None:
@@ -155,6 +162,39 @@ def deliver_owner_email(inquiry_id: int) -> None:
         # Peer stamped first — message may have double-sent only if both passed
         # SMTP before either stamp; claim lock prevents that for concurrent jobs.
         log.info("inquiry %s owner email stamp raced — delivery already recorded", inquiry_id)
+
+
+def _greeting(name: str) -> str:
+    return "there" if len(name) > _MAX_GREETING or _NOT_A_NAME.search(name) else name
+
+
+def deliver_acknowledgement(inquiry_id: int) -> None:
+    """Job handler: tell the visitor their inquiry arrived.
+
+    Plain at-least-once (ops/AT-LEAST-ONCE.md): a crash between the send and the
+    job's ``done`` repeats it, and a second "we got it" is harmless.
+    """
+    row = db.one("SELECT name, email FROM inquiries WHERE id=?", (inquiry_id,))
+    if not row:
+        log.info("inquiry %s is gone, no acknowledgement sent", inquiry_id)
+        return
+    try:
+        mailer.send(
+            row["email"],
+            "Your inquiry is in — what happens next",
+            f"Hi {_greeting(row['name'])},\n\n"
+            "Thanks for reaching out — your inquiry made it through. I review "
+            "every project personally and will reply within one business day "
+            "with availability, any follow-up questions, and the best next step.\n\n"
+            f"See services and starting rates: {config.BASE_URL}/services\n"
+            f"Ready to choose a time? {config.BASE_URL}/book\n\n"
+            f"Kevin\n{config.SITE_NAME}\n",
+        )
+    except Exception as e:
+        # The exception text can quote the visitor's address, and it would be
+        # stored on the job row. The type is enough to act on.
+        raise RuntimeError(f"acknowledgement not sent: {type(e).__name__}") from None
+    log.info("inquiry %s acknowledged", inquiry_id)
 
 
 def _col(inq, key, default=None):

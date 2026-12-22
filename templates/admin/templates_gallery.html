@@ -79,7 +79,7 @@
     <h2>Invoices</h2>
     <div class="tpl-grid">
       <article class="tpl-card">
-        <h4>Simple Invoice</h4>
+        <h3>Simple Invoice</h3>
         <ul class="tpl-inside">
           <li>Line items + totals</li>
           <li>Optional deposit / balance split</li>
@@ -99,7 +99,7 @@
     <div class="tpl-grid">
       {% for c in contracts %}
       <article class="tpl-card">
-        <h4>{{ c.title }}</h4>
+        <h3>{{ c.title }}</h3>
         {% if c.blurb %}<p class="muted">{{ c.blurb }}</p>{% endif %}
         {{ use_form("contract", c.key, projects) }}
       </article>

@@ -44,7 +44,7 @@
   {% endif %}
 </section>
 
-<main class="site-main flush-top sr-wrap">
+<div class="site-main flush-top sr-wrap">
   {% if studies %}
   {% for grp in groups %}
   {% set rest = grp.studies|rejectattr("id", "equalto", studies[0].id)|list %}
@@ -78,7 +78,7 @@
   {% else %}
   {% include "site/_empty_portfolio.html" %}
   {% endif %}
-</main>
+</div>
 
 {{ cta.cta_band(
     [("Your shoot", "could be the next screening here")],

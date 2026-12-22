@@ -20,7 +20,7 @@
   <h2>Failed</h2>
   {% if failed %}
   <table class="list">
-    <tr><th>#</th><th>Kind</th><th>Payload</th><th>Attempts</th><th>Error</th><th>Updated</th><th></th></tr>
+    <tr><th>#</th><th>Kind</th><th>Payload</th><th>Attempts</th><th>Error</th><th>Updated</th><th><span class="sr-only">Actions</span></th></tr>
     {% for j in failed %}
     <tr>
       <td>{{ j.id }}</td>
@@ -43,7 +43,7 @@
   <p class="muted">These failed once and are waiting out a backoff. They run themselves;
     <b>run now</b> skips the wait.</p>
   <table class="list">
-    <tr><th>#</th><th>Kind</th><th>Attempts</th><th>Last error</th><th>Runs at (UTC)</th><th></th></tr>
+    <tr><th>#</th><th>Kind</th><th>Attempts</th><th>Last error</th><th>Runs at (UTC)</th><th><span class="sr-only">Actions</span></th></tr>
     {% for j in waiting %}
     <tr>
       <td>{{ j.id }}</td>

@@ -15,27 +15,11 @@ from ..http_cache import conditional_file
 from ..redirects import redirect_local
 from ..render import templates
 from ..safe_path import path_within
+from ..validation import valid_email
 from .gallery import get_live_gallery, is_expired
 
 log = logging.getLogger("mise.public.downloads")
 router = APIRouter(prefix="/g")
-
-
-def _looks_like_email(value: str) -> bool:
-    """One @, no whitespace, and a dotted domain. Linear in the length of the value.
-
-    The previous ``[^@\\s]+\\.[^@\\s]+`` expression accepted the same set but
-    backtracked quadratically: the class also matches ``.``, so a long near-miss
-    tried every place to put the literal dot.
-    """
-    if not value or any(ch.isspace() for ch in value):
-        return False
-    local, sep, domain = value.partition("@")
-    if not sep or not local or not domain or "@" in domain:
-        return False
-    # ``[^@\s]+\.[^@\s]+``: a dot counts when a character sits on both sides,
-    # so a trailing dot (``a@b.c.``) still matches and ``a@b.`` does not.
-    return "." in domain[1:-1]
 
 
 # Server-minted subset-ZIP filenames (favorites / per-section). Only shape this
@@ -167,7 +151,7 @@ def capture_email(
 ):
     g, visitor = _gate(request, slug)
     email = email.strip().lower()
-    if not _looks_like_email(email):
+    if not valid_email(email):
         return templates.TemplateResponse(
             request,
             "public/email_gate.html",

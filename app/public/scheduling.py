@@ -19,6 +19,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from .. import alerts, booking_notify, config, db, features, ics, scheduling, security, specialties
 from ..redirects import STRIPE_CHECKOUT_HOSTS, redirect_https_allowlist, redirect_local
 from ..render import templates
+from ..validation import one_line, valid_email
 from .site_catalog import REFERRAL_SOURCES
 
 log = logging.getLogger("mise.public.scheduling")
@@ -27,10 +28,6 @@ router = APIRouter()
 
 def _today_local() -> dt.date:
     return dt.datetime.now(dt.UTC).astimezone(ZoneInfo(config.TIMEZONE)).date()
-
-
-def _valid_email(e: str) -> bool:
-    return "@" in e and "." in e.rsplit("@", 1)[-1]
 
 
 def _month_ctx(
@@ -208,7 +205,7 @@ def confirm_booking(
         "aerial_pass": aerial_pass,
         "referral": referral,
     }
-    name, email = name.strip(), email.strip().lower()
+    name, email = one_line(name), email.strip().lower()
     phone, notes = phone.strip()[:40], notes.strip()[:2000]
     # The Aerial Pass add-on (re- event types, aerials_live-gated): zero-schema —
     # it rides the booking's notes, so the admin deck + Notion session see it
@@ -229,7 +226,7 @@ def confirm_booking(
         return repicker(
             "You've booked a few times recently — give me a moment before booking another.", 429
         )
-    if not (name and _valid_email(email)):
+    if not (name and valid_email(email)):
         return repicker("Please enter your name and a valid email.", fields=("name", "email"))
     fee = et["booking_fee_cents"]
     if fee and not features.stripe_enabled():

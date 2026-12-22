@@ -31,12 +31,15 @@ def elapse_backoff(job_id: int) -> None:
     db.run("UPDATE jobs SET next_attempt_at=NULL WHERE id=?", (job_id,))
 
 
-def owner_email_job(inquiry_id: int):
+def inquiry_job(inquiry_id: int, kind: str):
     return db.one(
-        "SELECT * FROM jobs WHERE kind='inquiry_owner_email' "
-        "AND payload LIKE ? ORDER BY id DESC LIMIT 1",
-        (f'%"inquiry_id": {inquiry_id}%',),
+        "SELECT * FROM jobs WHERE kind=? AND payload LIKE ? ORDER BY id DESC LIMIT 1",
+        (kind, f'%"inquiry_id": {inquiry_id}}}%'),
     )
+
+
+def owner_email_job(inquiry_id: int):
+    return inquiry_job(inquiry_id, "inquiry_owner_email")
 
 
 def drain_job(job_id: int) -> None:
@@ -53,7 +56,11 @@ def drain_job(job_id: int) -> None:
     jobs._execute(job_id)
 
 
-def drain_owner_email(inquiry_id: int) -> None:
-    row = owner_email_job(inquiry_id)
+def drain_inquiry_job(inquiry_id: int, kind: str) -> None:
+    row = inquiry_job(inquiry_id, kind)
     assert row is not None
     drain_job(row["id"])
+
+
+def drain_owner_email(inquiry_id: int) -> None:
+    drain_inquiry_job(inquiry_id, "inquiry_owner_email")

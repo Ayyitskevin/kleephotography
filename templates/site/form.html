@@ -1,8 +1,10 @@
 {% extends "site/base_site.html" %}
 {% block robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
 {% block title %}{{ f.title }} — {{ site_name }}{% endblock %}
+{# This page's action is its own form; the bar would cover the fields. #}
+{% block sticky_cta %}{% endblock %}
 {% block site_content %}
-<main class="site-main site-narrow">
+<div class="site-main site-narrow">
   <h1>{{ f.title }}</h1>
   {% if sent %}
   <p class="sent-note">Thanks{% if f.kind == "lead" %} — your message is in. I read every
@@ -64,5 +66,5 @@
     <button type="submit">Submit</button>
   </form>
   {% endif %}
-</main>
+</div>
 {% endblock %}
