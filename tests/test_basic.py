@@ -86,6 +86,21 @@ def test_healthz_rejects_wrong_bearer(client, monkeypatch):
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize(
+    ("path", "token"),
+    [
+        ("/healthz", "HEALTHZ_TOKEN"),
+        ("/api/shots", "SHOTS_TOKEN"),
+        ("/api/galleries", "ARGUS_TOKEN"),
+    ],
+)
+def test_non_ascii_bearer_is_a_wrong_token_not_a_server_error(client, monkeypatch, path, token):
+    monkeypatch.setattr(config, token, "right")
+    r = client.get(path, headers={"Authorization": b"Bearer \xe9"})
+    assert r.status_code == 401
+
+
+@pytest.mark.integration
 def test_healthz_detail_disarmed_when_token_unset(client, monkeypatch):
     """Presenting a bearer at a host with no token reads as disarmed, not denied.
 
