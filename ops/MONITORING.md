@@ -56,6 +56,40 @@ Send its notifications somewhere that is *not* this host and not the same
 Telegram bot the app uses — email or SMS is fine. A monitor that alerts through
 the infrastructure it is monitoring is decoration.
 
+### Reading the failure
+
+What the monitor reports says which half to look at:
+
+| From outside | Means | Look at |
+|---|---|---|
+| 530, `error code: 1033` | Cloudflare has no tunnel connected | the host's power, sleep and network, then `cloudflared`. Mise itself may be fine |
+| 502 / 504 | the tunnel is up, Mise is not answering | `mise.service`: crashed, wedged, or starved of memory |
+| 503, `{"ok": false}` | Mise is up, its database probe failed | disk space, then the `mise` journal |
+
+If the tunnel drops for hours and comes back by itself, suspect the **host** before
+`cloudflared`, which reconnects within seconds once it has a network. These are all
+read-only; put the outage window in the last two:
+
+```sh
+last -x reboot shutdown | head -20                      # did it reboot or power off?
+journalctl --list-boots | tail -10
+journalctl -k -g 'PM: suspend' --since '30 days ago' --no-pager | tail -20   # did it sleep?
+systemctl is-enabled sleep.target suspend.target        # "masked" = cannot sleep
+systemctl list-units --all 'cloudflared*'               # the unit's name on this host
+systemctl show <cloudflared-unit> -p Restart -p NRestarts -p ActiveEnterTimestamp
+journalctl -u <cloudflared-unit> --since '<start>' --until '<end>' --no-pager | tail -50
+journalctl -k --since '<start>' --until '<end>' --no-pager | grep -iE 'link is|carrier|oom|out of memory'
+```
+
+A journal with **no lines at all** for the window is the answer, not a dead end: the
+machine was off or asleep.
+
+If it was sleeping, stop it from ever doing so:
+
+```sh
+sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
+```
+
 ## Legs 2 and 3 — dead-man's switches
 
 Both work the same way: the host pings a URL, and the service alerts when a ping

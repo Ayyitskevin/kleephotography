@@ -42,14 +42,39 @@ sudo -u mise sh -c 'openssl rand -base64 32 > /opt/mise/.restic-password'
 #   MISE_OFFSITE_PING_URL=https://<service>/<uuid>
 #   MISE_RESTORE_VERIFY_PING_URL=https://<service>/<uuid>
 
-# 3. Initialise once, then prove it end to end.
-sudo -u mise restic init
-sudo -u mise /opt/mise/ops/offsite-backup.sh
-sudo -u mise /opt/mise/ops/restore-verify.sh
-
+# 3. Install the units. They ship in ops/ and are inert until copied.
+sudo install -m 644 /opt/mise/ops/mise-offsite.{service,timer} \
+  /opt/mise/ops/mise-restore-verify.{service,timer} /etc/systemd/system/
 sudo systemctl daemon-reload
+
+# 4. Initialise once, then prove it end to end.
+sudo systemd-run --pipe --wait -p User=mise -p EnvironmentFile=/opt/mise/.env restic init
+sudo systemctl start mise-offsite.service
+sudo systemctl start mise-restore-verify.service
+journalctl -u mise-offsite.service -u mise-restore-verify.service --since today --no-pager \
+  | grep -E 'offsite|restore-verify'
+
+# 5. Only once step 4 printed "offsite ok:" AND "restore-verify ok:".
 sudo systemctl enable --now mise-offsite.timer mise-restore-verify.timer
 ```
+
+**Run them through systemd, not `sudo -u mise …/offsite-backup.sh`.** The units load
+`/opt/mise/.env`; a plain `sudo -u mise` does not, so the script sees no
+`RESTIC_REPOSITORY`, prints `SKIPPED` and exits 0. That looks like a pass and copies
+nothing.
+
+The first upload sends every original, so it can take hours. The restore test pulls
+the **whole** backup into a temporary directory, so that directory needs as much free
+space as `/opt/mise/data`. `/tmp` is often a small RAM disk; if so, point the unit at a
+real disk that `mise` can write to with `sudo systemctl edit mise-restore-verify.service`:
+
+```ini
+[Service]
+Environment=TMPDIR=/path/on/a/big/disk
+```
+
+Do not put `TMPDIR` in `/opt/mise/.env`. The app reads that file too, and its sandbox
+only lets it write under `/opt/mise/data`.
 
 Until `RESTIC_REPOSITORY` is set both jobs **skip loudly** and say this host has
 no off-host copy. Skipping is not passing.
