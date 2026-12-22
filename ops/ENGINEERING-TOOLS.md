@@ -52,6 +52,12 @@ uv pip compile --generate-hashes --upgrade-package msgpack==1.2.4 \
   --output-file requirements-dev.lock requirements.txt requirements-dev.txt
 ```
 
+One finding is ignored by id in CI: CVE-2026-137940, a crash in Pillow's
+`ImageMath` on an integer divide or modulo by -1. As of 2026-12-22 the newest
+release, 13.0.0, is affected and no fix is published, so there is nothing to
+upgrade to. Mise never imports `ImageMath`, and `tests/test_tooling.py` fails if
+that changes. Remove the ignore with the Pillow bump that fixes it.
+
 Regenerate the dev hash lock when updating
 Hypothesis; see [DEPENDENCIES.md](DEPENDENCIES.md). `.hypothesis/` is a local replay
 cache and is ignored. No new workflow, service account or paid subscription is
