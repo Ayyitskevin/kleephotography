@@ -432,8 +432,6 @@ def _handle_invoice_async_payment_failed(event, session, metadata) -> dict:
 
 def _apply_booking_payment(event, session, metadata) -> dict:
     """Confirm exactly one authorized payment for a pay-to-book hold."""
-    from .. import booking_notify
-
     booking_id = metadata["booking_id"] if "booking_id" in metadata else None
     if not booking_id or not str(booking_id).isdigit():
         return {"ok": True, "ignored": "no booking_id"}
@@ -536,6 +534,10 @@ def _apply_booking_payment(event, session, metadata) -> dict:
             )
             if changed.rowcount != 1:
                 raise PaymentStateConflict
+            # Staged with the payment, not run after it: once this commits, Stripe's
+            # redelivery is answered as a duplicate, so nothing would ever come back
+            # for a confirmation that died with the process.
+            confirmation = jobs.stage(con, "booking_confirmation", {"booking_id": booking_id})
     except PaymentStateConflict:
         return _ack_unapplied(
             event["id"],
@@ -562,7 +564,7 @@ def _apply_booking_payment(event, session, metadata) -> dict:
             entity="booking",
         )
     # Side-effects only after the money and state transition are durable.
-    booking_notify.confirm(booking_id)
+    jobs.run_now([confirmation])
     log.info(
         "booking %s confirmed by payment: %s cents (event %s)",
         booking_id,

@@ -21,7 +21,7 @@ import datetime as dt
 import logging
 from zoneinfo import ZoneInfo
 
-from . import config, db, gcal, security
+from . import config, db, gcal, jobs, security
 
 log = logging.getLogger("mise.scheduling")
 
@@ -337,8 +337,15 @@ def book(
     exclude_id: int | None = None,
     referral: str | None = None,
     status: str = "confirmed",
-) -> tuple[int, str]:
-    """Atomically claim a slot. Returns (booking_id, manage_token).
+    intake: dict | None = None,
+) -> tuple[int, str, list[int]]:
+    """Atomically claim a slot. Returns (booking_id, manage_token, job_ids).
+
+    A confirmed booking commits together with its queued confirmation, so a crash
+    cannot leave a client booked and never told. The caller hands job_ids to
+    jobs.run_now. A pending_payment hold stages nothing: the Stripe webhook does
+    that when the money lands. ``intake`` (the shoot questions, all five keys)
+    lands in the same commit because the confirmation reads it.
 
     Raises SlotTaken if the submitted instant is not currently an open slot
     (gone to a race, blocked, out of notice/window, or never valid). Raises
@@ -456,6 +463,13 @@ def book(
                 ),
             )
         bid = cur.lastrowid
+        if intake:
+            con.execute(
+                """UPDATE bookings SET venue_address=:venue_address, dish_count=:dish_count,
+                      parking_notes=:parking_notes, style_refs=:style_refs,
+                      onsite_contact=:onsite_contact WHERE id=:id""",
+                {**intake, "id": bid},
+            )
 
         if original is not None:
             released = con.execute(
@@ -479,8 +493,11 @@ def book(
                     (day_local.isoformat(), original["project_id"]),
                 )
 
+        job_ids = []
+        if original is not None or status == "confirmed":
+            job_ids.append(jobs.stage(con, "booking_confirmation", {"booking_id": bid}))
         con.execute("COMMIT")
-        return bid, token
+        return bid, token, job_ids
     except Exception:
         if con.in_transaction:
             try:
