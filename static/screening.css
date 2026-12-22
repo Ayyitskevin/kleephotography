@@ -1081,8 +1081,12 @@ html.nav-menu-enhanced .sr .nav-mobile {
   letter-spacing: 0.1em; text-transform: uppercase; padding: var(--sr-s4) var(--sr-s5);
   cursor: pointer; }
 .sr .client-pay-btn:hover { background: #3c362c; }
+/* button[] outranks the gold every submit gets, so Decline does not look like Accept */
+.sr button[type="submit"].client-secondary-btn { background: none; border: 1px solid var(--sr-sheet-mute);
+  color: var(--sr-sheet-body); }
 .sr .client-secondary-btn { background: none; border: 1px solid var(--sr-sheet-line);
   color: var(--sr-sheet-body); border-radius: 0; cursor: pointer; }
+.sr .client-doc-paper .muted { color: var(--sr-sheet-mute); }
 .sr .client-doc-security { color: var(--sr-sheet-mute); }
 .sr .client-doc-paper .doc-accepted { color: #3f6b4f; }
 .sr .client-doc-status.is-ok { color: #3f6b4f; }
