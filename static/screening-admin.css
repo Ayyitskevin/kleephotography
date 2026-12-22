@@ -513,7 +513,7 @@ body.sr-admin .admin-shell, body.sr-admin {
   .sr .nav-menu-btn { display: flex; }
 }
 @media (max-width: 700px) {
-  .sr .sr-wrap { padding: 0 16px; }
+  .sr .sr-wrap { padding-inline: 16px; }
   .sr .site-nav { padding: var(--sr-s4) var(--sr-s4); }
   .sr .nav-menu-btn,
   .sr .site-nav.scrolled + .nav-menu > .nav-menu-btn { top: 14px; right: 16px; }
