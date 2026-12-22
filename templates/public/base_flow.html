@@ -10,7 +10,7 @@
 {% block bodyclass %}sr{% endblock %}
 {% block content %}
 <header class="flow-chrome">
-  <a class="flow-brand" href="/" aria-label="{{ site_name }} — back to the site">
+  <a class="flow-brand" href="/" title="Back to the site">
     <b>{{ site_name }}</b>
     <small>Photo &times; Film</small>
   </a>
@@ -18,7 +18,7 @@
 </header>
 {% block flow_content %}{% endblock %}
 <footer class="flow-foot">
-  <span>&copy; 2026 {{ site_name }}</span>
+  <span>&copy; {{ copyright_year() }} {{ site_name }}</span>
   <a href="/contact">Questions? Get in touch &rarr;</a>
 </footer>
 {% endblock %}
