@@ -641,7 +641,7 @@ def test_marketing_site(admin, monkeypatch):
 
 def test_inquiry_form(monkeypatch):
     from app import config, mailer
-    from tests.jobtest import drain_owner_email, freeze_job_pool
+    from tests.jobtest import drain_inquiry_job, drain_owner_email, freeze_job_pool
 
     monkeypatch.setattr(config, "GMAIL_USER", "kevin@example.com")
     monkeypatch.setattr(config, "GMAIL_APP_PASSWORD", "app-pw")
@@ -704,7 +704,7 @@ def test_inquiry_form(monkeypatch):
             == 0
         )
 
-        # real inquiry: stored immediately; visitor ack is sync; owner notify is a job
+        # real inquiry: stored immediately; visitor ack and owner notify are jobs
         r = pub.post(
             "/contact",
             data={
@@ -725,7 +725,8 @@ def test_inquiry_form(monkeypatch):
         assert q["phone"] == "828-555-0102"
         assert "Listing / property scope: 3,200 sq ft · 4 bed 3 bath" in q["message"]
         assert "Dishes / setups" not in q["message"]
-        # Visitor acknowledgement is best-effort on the request path.
+        assert not sent, "nothing is mailed while the visitor waits"
+        drain_inquiry_job(q["id"], "inquiry_acknowledgement")
         ack = next(c for c in sent if c[0] == "sam@taqueria.com")
         ack_to, ack_subject, ack_body, ack_reply_to = ack
         assert ack_reply_to == ""
@@ -741,8 +742,8 @@ def test_inquiry_form(monkeypatch):
         assert "Taqueria Luz" in body and "menu shoot" in body and "828-555-0102" in body
         assert "Listing / property scope" in body and "Dishes / setups" not in body
 
-        # Visitor acknowledgement is best-effort and does not change the
-        # successful response or the admin notification's emailed flag.
+        # A failing acknowledgement does not change the successful response or
+        # the admin notification's emailed flag.
         delivered = []
 
         def fail_ack(to, subject, body, reply_to=""):
@@ -758,7 +759,7 @@ def test_inquiry_form(monkeypatch):
         assert r.status_code == 200 and "Thanks" in r.text
         q = db.one("SELECT * FROM inquiries WHERE email=?", ("pat@cafe.com",))
         assert q["name"] == "Pat" and q["emailed"] == 0 and q["phone"] == ""
-        # Request path only attempted visitor ack (failed); owner notify is the job.
+        drain_inquiry_job(q["id"], "inquiry_acknowledgement")
         assert [call[0] for call in delivered] == ["pat@cafe.com"]
         drain_owner_email(q["id"])
         q = db.one("SELECT * FROM inquiries WHERE id=?", (q["id"],))

@@ -32,7 +32,12 @@ idempotency stamps is the whole reliability budget.
 Handlers registered in `jobs.HANDLERS` must therefore be **idempotent or
 cheap to repeat**. The shipped ones are: derivative/rendition/crop/zip builds
 re-render to the same path, and the Notion + owner-email paths carry their own
-guards (below).
+guards (below). The visitor's inquiry acknowledgement (`inquiry_acknowledgement`)
+is the plain case: a repeat is a second copy of the same short note.
+
+Public intake stages its jobs in the same transaction as the lead
+(`app/intake.py`), so a saved lead always has its owner email queued and a failed
+save leaves nothing behind to duplicate.
 
 ## The retry clock (and how to override it)
 
