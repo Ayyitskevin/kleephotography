@@ -41,7 +41,7 @@ def test_start_refuses_unsafe_settings(env, code, message):
 def test_live_site_opens_no_port():
     live = _settings("compose.yaml")
     assert "ports:" not in live
-    assert "network_mode" not in live
+    assert "network_mode: service" not in live and "network_mode: host" not in live
     assert "MISE_BIND" not in live
 
 
@@ -62,3 +62,10 @@ def test_image_copies_named_folders_only():
     for line in copies:
         assert line.split()[-2] not in {".", "./", "*"}
         assert ".env" not in line
+
+
+def test_backup_has_no_network():
+    backup = _settings("compose.yaml").split("\n  backup:\n")[1]
+    assert "network_mode: none" in backup
+    assert "mise.env" not in backup
+    assert "/run/tunnel" not in backup
