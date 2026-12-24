@@ -18,6 +18,7 @@ COPY migrations ./migrations
 COPY static ./static
 COPY templates ./templates
 COPY ops/container/start.sh /usr/local/bin/mise-start
+COPY ops/container/backup.py /usr/local/lib/mise-backup.py
 
 # TMPDIR: large uploads spool to the data disk, not to memory.
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 TZ=America/New_York TMPDIR=/opt/mise/data/tmp

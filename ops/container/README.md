@@ -7,8 +7,9 @@ For a host with Docker and no systemd access, such as a NAS. The systemd install
 |---|---|
 | `Dockerfile` | Python 3.12, ffmpeg, the hash-locked packages and `cloudflared` |
 | `start.sh` | Starts the site, waits until it is healthy, then starts the tunnel |
+| `backup.py` | Nightly checked backup of the database and client files into `backups/` |
 | `compose.test.yaml` | Private trial: made-up settings, copied data, no tunnel |
-| `compose.yaml` | The live site. No open ports; public only through the tunnel |
+| `compose.yaml` | The live site and its backup. No open ports; public only through the tunnel |
 
 ## Rules that keep clients safe
 
@@ -65,7 +66,17 @@ docker compose up -d
 
 With `MISE_TUNNEL=on` the container refuses to start if the database or tunnel config is missing.
 
-## Not included
+## Backups
 
-- **Backups.** `ops/backup.sh` and its timer are not in the image. Set up and restore-test backups on the
-  new host before going live.
+`backup` writes `mise-<stamp>.tar` and then `mise-<stamp>.json`, its receipt. An archive without a receipt
+is unfinished. It turns unhealthy when the newest backup is over 26 hours old. It never deletes a backup.
+
+```sh
+docker compose exec backup python /usr/local/lib/mise-backup.py --once   # back up now
+```
+
+Create `backups/` before the first start, owned by the container's user. It sits on the same disk as the
+site, so **another machine must copy it every night**. An off-site copy is not included.
+
+To restore, check the archive's SHA-256 against its receipt, unpack it into an empty folder, and use the
+`data/` inside. Start it as a trial first.
