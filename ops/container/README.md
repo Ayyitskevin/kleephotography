@@ -1,7 +1,7 @@
 # Run Mise in one container
 
-For a host with Docker and no systemd access, such as a NAS. The systemd install in
-[`DEPLOY.md`](../DEPLOY.md) is unchanged and is still how production runs until a human switches it.
+For a host with Docker and no systemd access, such as a NAS. Production runs this way since
+2026-12-24. Update it with the steps in [`DEPLOY.md`](../DEPLOY.md#container-deploy-production).
 
 | File | Use |
 |---|---|
