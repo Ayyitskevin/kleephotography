@@ -69,14 +69,15 @@ they differ, so the last line's `active` is the restart's own result.
 
 ### Post-deploy spot checks
 
-- `curl -fsS https://kleephotography.com/healthz` → `{"ok": true}`. For the
+- `curl -fsS https://kleephotography.com/healthz` → `{"ok":true}`. For the
   detail (disk, backup age, queue depth) add
   `-H "Authorization: Bearer $MISE_HEALTHZ_TOKEN"` — see
   [`MONITORING.md`](MONITORING.md).
 - Home, one specialty spoke, `/portfolio`, `/admin` → login
 - One gallery PIN page; browser console clear of CSP `Refused to execute…`
-- Rollback look only: `MISE_SCREENING_ROOM=false` in the prod `/opt/mise/.env` +
-  restart (no git revert)
+- Rollback: `git revert` on `main`, then the same deploy block. Do **not** reach for
+  `MISE_SCREENING_ROOM=false` to undo a bad look: the legacy theme no longer fits a
+  phone on `/` and `/real-estate`
 
 Data rollback is the nightly backup chain — see [`BACKUP.md`](BACKUP.md).
 
