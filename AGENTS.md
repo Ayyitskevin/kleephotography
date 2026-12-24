@@ -1,14 +1,15 @@
 # AGENTS.md — scope contract for autonomous work on Mise
 
-Mise is **live production**: `<prod-host>` · `/opt/mise` · `kleephotography.com`
+Mise is **live production**: `<prod-host>` · the container install (`ops/container/`) · `kleephotography.com`
 (uvicorn on loopback; public via Cloudflare tunnel). `<prod-host>` is the always-on
 box — a laptop or agent workspace is never the live origin. It handles **real Stripe
 money for real clients**. This file is the contract that lets an agent work
 continuously without a human watching every commit. Read it before you touch anything.
 When code and this file disagree, stop and ask — don't reconcile silently.
 
-This repo (your own clone) is a **working copy, NOT production**. The `<prod-host>`
-tree at `/opt/mise` is git + deploy canonical. Never scratch-edit the prod tree.
+This repo (your own clone) is a **working copy, NOT production**. Production is a
+built image of one commit. Never edit it in place. Any `/opt/mise` tree you find is a stopped copy:
+never start its services, because a second live copy splits clients between two databases.
 
 Scope derivation: the red/green split below narrows the fleet-wide **Permission
 Boundaries** block (canonical in each machine's CLAUDE.md / GROK.md /
@@ -66,7 +67,7 @@ ruff check . && ruff format --check .
 "Tests pass" is false if any were skipped or mocked without saying so. Run all four
 locally before pushing — CI runs the same on `main` and on PRs.
 
-Full-site deploy is git pull on the prod host + restart — see `ops/DEPLOY.md`.
+Full-site deploy is a new image, approved by a human each time — see `ops/DEPLOY.md`.
 `scripts/deploy-flow.sh` is a specialty rsync slice (legacy name; it targets whatever
 host you point it at), not the normal path.
 
@@ -104,7 +105,7 @@ display-only, one row per write. Never read that log back into any Mise flow.
 ## Safety net (so you know what's catching you)
 
 Nightly on the prod host: integrity-checked SQLite snapshot plus `media/` /
-`brand/` / `receipts/` (`mise-backup.timer` → `ops/backup.sh`). Off-host encrypted
+`brand/` / `receipts/` (the `backup` container, `ops/container/backup.py`), copied to a second machine. Off-host encrypted
 restic + monthly restore-verify is **opt-in** — `RESTIC_REPOSITORY` on the host,
 runbook [`ops/DR.md`](ops/DR.md). Until that env is set, treat backups as "we can
 undo a mistake," not "we can survive losing the host." Local nightlies do **not**
