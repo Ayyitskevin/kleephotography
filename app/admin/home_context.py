@@ -102,11 +102,8 @@ def _ctx_kpi() -> dict:
     backlog, AR balance) have no stored history, so we show a point-in-time
     context figure instead of fabricating a week-over-week delta.
 
-    Collected money — every figure on this page sums the `payments` table
-    (Stripe webhook events), the same ground truth Financials and Reports
-    read. Summing invoices.total_cents by paid_at would count a
-    deposit-paid-but-still-open invoice as zero and attribute cash to the day
-    the invoice closed rather than the day it arrived."""
+    Like Financials and Reports, count invoice and booking receipts when
+    they arrive, not when an invoice closes."""
     inq_7d = db.one(
         "SELECT COUNT(*) AS n FROM inquiries WHERE created_at >= datetime('now', '-7 days')"
     )["n"]
@@ -124,14 +121,10 @@ def _ctx_kpi() -> dict:
         "AND created_at >= datetime('now', '-14 days') "
         "AND created_at < datetime('now', '-7 days')"
     )["n"]
-    collected_7d = db.one(
-        "SELECT COALESCE(SUM(amount_cents), 0) AS cents FROM payments "
-        "WHERE created_at >= datetime('now', '-7 days')"
-    )["cents"]
     return {
         "inquiries_delta": inq_7d - inq_prev,
         "bookings_delta": book_7d - book_prev,
-        "collected_7d_cents": collected_7d,
+        "collected_7d_cents": common.collected_last_week_cents(),
     }
 
 

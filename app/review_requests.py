@@ -24,6 +24,7 @@ import datetime as dt
 import logging
 
 from . import config, db, features, mailer
+from .admin import studio
 
 log = logging.getLogger("mise.review_requests")
 
@@ -82,7 +83,7 @@ def sweep() -> None:
     """Send due review asks. Best-effort per gallery; never blocks the loop."""
     if not features.review_engine_enabled() or not mailer.configured():
         return
-    for g in _due(dt.date.today()):
+    for g in _due(studio._today()):
         try:
             _send(g)
             db.run(

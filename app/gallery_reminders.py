@@ -22,6 +22,7 @@ import datetime as dt
 import logging
 
 from . import config, db, mailer
+from .admin import studio
 
 log = logging.getLogger("mise.gallery_reminders")
 
@@ -120,7 +121,7 @@ def sweep() -> None:
     leaves the flag unset so the next sweep retries; it never blocks the loop."""
     if not mailer.configured():
         return
-    today = dt.date.today()
+    today = studio._today()
     for g, days in _due_expiry(today):
         try:
             _send_expiry(g, days)
