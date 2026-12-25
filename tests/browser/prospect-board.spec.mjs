@@ -45,12 +45,12 @@ test('outbound sales board: sequential 409 refusals, dismiss, move, focus, and p
   await expect(alert.getByRole('link', { name: /Start opportunity/ })).toBeVisible();
   await scan(page, info, 'board-refusal-1');
 
-  // Refusal 2: Conversation without a logged reply must replace Refusal 1 (proves #prospect-board-alert survived)
-  await moveSelect.selectOption('engaged');
+  // Refusal 2: On hold must replace Refusal 1 (proves #prospect-board-alert survived)
+  await moveSelect.selectOption('on_hold');
   await page.getByRole('button', { name: 'Move', exact: true }).click();
-  await expect(alert).toContainText('reported reply or live conversation');
+  await expect(alert).toContainText('requires a reason in Outreach preferences');
   await expect(alert).toBeFocused();
-  await expect(alert.getByRole('link', { name: /Log contact/ })).toBeVisible();
+  await expect(alert.getByRole('link', { name: /Outreach preferences/ })).toBeVisible();
 
   // Dismiss clears the alert cleanly
   await alert.getByRole('button', { name: 'Dismiss', exact: true }).click();
@@ -65,4 +65,63 @@ test('outbound sales board: sequential 409 refusals, dismiss, move, focus, and p
   await expect(status).toBeFocused();
   await expect(page.locator('#prospect-board-alert [role="alert"]')).toHaveCount(0);
   await scan(page, info, 'board-after-move');
+
+  // Moving to Outreach sent asks what happened instead of refusing; Escape records nothing.
+  await page.getByLabel(`Quick actions for ${tag}`).click();
+  await page.getByLabel('Move on board').selectOption('contacted');
+  await page.getByRole('button', { name: 'Move', exact: true }).click();
+  const log = page.getByRole('dialog', { name: `What happened with ${tag}?` });
+  await expect(log).toBeVisible();
+  await expect(log.getByRole('heading')).toBeFocused();
+  await scan(page, info, 'board-log-open');
+  await page.keyboard.press('Escape');
+  await expect(log).toBeHidden();
+  const lane = key => page.locator(`.pb-col[data-lane="${key}"]`).getByRole('link', { name: tag, exact: true });
+  await expect(lane('ready')).toBeVisible();
+
+  // A refused save keeps every entry and says why, in place.
+  await page.getByRole('link', { name: 'Log contact', exact: true }).click();
+  await log.getByLabel('What happened').selectOption('no_email');
+  await expect(log.getByLabel('When')).toHaveValue('');
+  await log.getByLabel('When').selectOption({ index: 4 });
+  await log.getByLabel('Notes, if useful').fill('Asked for <prices>');
+  await log.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(log.getByRole('alert')).toBeFocused();
+  await expect(log.getByRole('alert')).toContainText('so a next step cannot be added');
+  await expect(log.getByLabel('Notes, if useful')).toHaveValue('Asked for <prices>');
+  await scan(page, info, 'board-log-refused');
+
+  // Corrected, one save records the contact, sets the next step and moves the card.
+  await log.getByLabel('What happened').selectOption('emailed');
+  await log.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(log).toHaveCount(0);
+  await expect(status).toContainText(`${tag} is now under Outreach sent. Next: Follow up,`);
+  await expect(status).toBeFocused();
+  await expect(lane('contacted')).toBeVisible();
+  await expect(page.locator('.pb-card').filter({ hasText: tag })).toContainText('Follow up ·');
+  await scan(page, info, 'board-after-log');
+
+  // With a step pending, the next-step boxes are off until "Done, set the next one".
+  await page.getByLabel(`Quick actions for ${tag}`).click();
+  await page.getByRole('link', { name: 'Log contact', exact: true }).click();
+  await expect(log.getByLabel('Keep it')).toBeChecked();
+  await expect(log.getByLabel('Next step', { exact: true })).toBeDisabled();
+  await expect(log.getByLabel('When')).toHaveValue('');
+  await log.getByLabel('Done, set the next one below').check();
+  await expect(log.getByLabel('When')).not.toHaveValue('');
+  await log.getByLabel('Next step', { exact: true }).fill('Send the lunch quote');
+  await log.getByLabel('What happened').selectOption('they_emailed');
+  await log.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(status).toContainText('In conversation. Next: Send the lunch quote,');
+
+  // A no switches it back off, and the save goes through first time.
+  await page.getByLabel(`Quick actions for ${tag}`).click();
+  await page.getByRole('link', { name: 'Log contact', exact: true }).click();
+  await log.getByLabel('Done, set the next one below').check();
+  await log.getByLabel('What happened').selectOption('no_call');
+  await expect(log.getByLabel('Done, nothing next')).toBeChecked();
+  await expect(log.getByLabel('When')).toBeDisabled();
+  await log.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(status).toContainText('Closed / Not fit.');
+  await expect(lane('closed')).toBeVisible();
 });

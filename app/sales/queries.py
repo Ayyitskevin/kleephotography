@@ -35,12 +35,21 @@ SELECT p.*,
            AND c.outcome IN ('conversation', 'reply_received', 'not_interested')
          ORDER BY c.occurred_on DESC, c.id DESC
          LIMIT 1) AS latest_response_outcome,
+       lc.occurred_on AS last_contact_on,
+       lc.direction AS last_contact_direction,
+       lc.outcome AS last_contact_outcome,
        (SELECT COUNT(*)
           FROM prospect_message_drafts d
          WHERE d.prospect_id = p.id) AS draft_count
   FROM prospects p
   LEFT JOIN tasks t
     ON t.prospect_id = p.id AND t.done = 0 AND t.canceled_at IS NULL
+  LEFT JOIN prospect_contact_events lc
+    ON lc.id = (SELECT c.id
+                  FROM prospect_contact_events c
+                 WHERE c.prospect_id = p.id
+                 ORDER BY c.occurred_on DESC, c.id DESC
+                 LIMIT 1)
   LEFT JOIN prospect_handoffs h
     ON h.prospect_id = p.id
   LEFT JOIN projects pr
@@ -74,24 +83,20 @@ def _enrich_card(row: dict, policy: dict, today: str) -> dict:
         "outreach": policy,
         "lane": lane,
         "lane_label": lane_meta["label"],
-        "open_step": lane_meta["step"],
         "attention": attention,
         "due_state": due_state,
-        "attempt_age_days": rules.days_since(row.get("last_attempt_on"), today),
-        "reply_age_days": rules.days_since(row.get("last_reply_on"), today),
         "specialty_name": specialties.SPECIALTIES[row["specialty"]]["name"]
         if row.get("specialty") in specialties.SPECIALTIES
         else "Not decided",
     }
 
 
-def _card_sort_key(card: dict, today: str) -> tuple:
-    # Surface urgent/overdue work first inside every column, then due date, then newest/id.
-    due_rank = {"overdue": 0, "today": 1, "unplanned": 2, "upcoming": 3, "linked": 4}.get(
-        card["due_state"], 5
-    )
-    due_date = card.get("due_date") or "9999-99-99"
-    return (due_rank, due_date, card["id"])
+def _card_sort_key(card: dict) -> tuple:
+    # The status line's own rank, then the oldest date first: the most overdue
+    # follow-up, or the prospect left alone the longest.
+    rank = card["attention"]["rank"]
+    date = card.get("due_date") or card.get("last_contact_on") or "9999-99-99"
+    return (rank, date, card["id"])
 
 
 def board_projection(
@@ -105,26 +110,32 @@ def board_projection(
     """Build the full server-computed Outbound Sales Kanban view model in one read snapshot."""
     clean_q = (q or "").strip()[:200]
     clean_spec = specialty if specialty in specialties.SPECIALTIES else ""
-    clauses = [
-        "instr(lower(p.business || ' ' || p.contact_name || ' ' || p.email || ' ' || p.phone), lower(?)) > 0"
-    ]
-    params: list = [clean_q]
-    if clean_spec:
-        clauses.append("p.specialty = ?")
-        params.append(clean_spec)
-    sql = _PROSPECT_BOARD_SQL + " WHERE " + " AND ".join(clauses) + " ORDER BY p.id ASC"
+    sql = _PROSPECT_BOARD_SQL + (
+        " WHERE instr(lower(p.business || ' ' || p.contact_name || ' ' || p.email || ' ' "
+        "|| p.phone), lower(?)) > 0 ORDER BY p.id ASC"
+    )
 
     with closing(db.connect()) if connection is None else nullcontext(connection) as con:
         if connection is None:
             con.execute("BEGIN")
         policies = outreach.index(con, today)["prospects"]
-        cards = [_enrich_card(dict(r), policies[r["id"]], today) for r in con.execute(sql, params)]
+        cards = [
+            _enrich_card(dict(r), policies[r["id"]], today) for r in con.execute(sql, (clean_q,))
+        ]
+
+    def is_due(card):
+        return not card["outreach"]["held"] and card["due_state"] in {"overdue", "today"}
+
+    # Guided review searches by text only, so its count must ignore the specialty.
+    review_due_count = sum(1 for c in cards if is_due(c))
+    if clean_spec:
+        cards = [c for c in cards if c["specialty"] == clean_spec]
 
     by_lane: dict[str, list[dict]] = {key: [] for key in rules.BOARD_LANE_KEYS}
     for card in cards:
         by_lane[card["lane"]].append(card)
     for key in by_lane:
-        by_lane[key].sort(key=lambda c: _card_sort_key(c, today))
+        by_lane[key].sort(key=_card_sort_key)
 
     lane_counts = {key: len(items) for key, items in by_lane.items()}
     visible_keys = [
@@ -149,9 +160,7 @@ def board_projection(
             }
         )
 
-    due_count = sum(
-        1 for c in cards if not c["outreach"]["held"] and c["due_state"] in {"overdue", "today"}
-    )
+    due_count = sum(1 for c in cards if is_due(c))
     unplanned_count = sum(
         1 for c in cards if c["lane"] in rules.OPEN_BOARD_LANES and c["due_state"] == "unplanned"
     )
@@ -168,6 +177,7 @@ def board_projection(
         "total_matching": len(cards),
         "active_count": active_count,
         "due_count": due_count,
+        "review_due_count": review_due_count,
         "unplanned_count": unplanned_count,
         "held_count": held_count,
         "closed_count": lane_counts["closed"],

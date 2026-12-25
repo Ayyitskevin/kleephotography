@@ -130,8 +130,12 @@
           window.miseToast(textEl.textContent.trim(), "warn");
         }
       }
+    } else if (target.id === "prospect-board-log") {
+      clearMovingState();
+      openLog();
     } else if (target.id === "prospect-board") {
       clearMovingState();
+      closeLog();
       var alertHost = document.getElementById("prospect-board-alert");
       if (alertHost) alertHost.innerHTML = "";
       /* After an outerHTML swap, htmx 1.9 passes the detached old element as detail.target;
@@ -140,7 +144,9 @@
       if (liveBoard) {
         var statusEl = liveBoard.querySelector("[data-swap-focus]");
         if (statusEl && statusEl.focus) {
-          statusEl.focus({ preventScroll: false });
+          /* Keep Kevin's place in a long column; the toast carries the message there. */
+          statusEl.focus({ preventScroll: true });
+          if (window.miseToast) window.miseToast(statusEl.textContent.trim(), "ok");
         } else if (liveBoard.focus) {
           liveBoard.focus({ preventScroll: false });
         }
@@ -148,10 +154,77 @@
     }
   });
 
+  /* The log form arrives as an open <dialog>. Reopen it as a modal so it keeps the
+     page behind it in place, traps focus and closes on Escape. */
+  function openLog() {
+    var dialog = document.querySelector("[data-pb-log]");
+    if (!dialog || !dialog.showModal) return;
+    dialog.removeAttribute("open");
+    dialog.showModal();
+    var form = dialog.querySelector("form");
+    if (form) syncNextStep(form, false);
+    var focus = dialog.querySelector("[data-pb-log-error]") || dialog.querySelector("[data-pb-log-focus]");
+    if (focus) focus.focus();
+  }
+
+  function closeLog() {
+    var host = document.getElementById("prospect-board-log");
+    if (!host) return;
+    var dialog = host.querySelector("[data-pb-log]");
+    if (dialog && dialog.close) dialog.close();
+    host.innerHTML = "";
+  }
+
+  /* The next-step boxes belong to "Done, set the next one" when a step is pending.
+     Off otherwise, so nothing typed there can be mistaken for saved. */
+  function syncNextStep(form, chosen) {
+    var picked = form.querySelector("[name=task_choice]:checked");
+    var single = form.querySelector("[name=task_choice][type=hidden]");
+    var due = form.querySelector("[data-pb-log-due]");
+    if (!due) return;
+    var on = !!single || (!!picked && picked.value === "done_next");
+    form.querySelectorAll("[data-pb-log-next] input, [data-pb-log-next] select").forEach(function (field) {
+      field.disabled = !on;
+    });
+    if (!on) due.value = "";
+    else if (chosen && !due.value) due.value = due.getAttribute("data-pb-log-due");
+  }
+
+  document.addEventListener("change", function (ev) {
+    var field = ev.target;
+    if (!field || !field.matches) return;
+    if (field.matches("[data-pb-log] [name=task_choice]")) {
+      syncNextStep(field.form, true);
+    } else if (field.matches("[data-pb-log-happened]")) {
+      /* "They said no" closes the prospect, so a next step would be refused. */
+      var option = field.options[field.selectedIndex];
+      if (!option || !option.closest("[data-pb-log-no]")) return;
+      var done = field.form.querySelector("[name=task_choice][value=done]");
+      var next = field.form.querySelector("[name=task_choice][value=done_next]");
+      if (next && next.checked && done) done.checked = true;
+      var due = field.form.querySelector("[data-pb-log-due]");
+      if (due) due.value = "";
+      syncNextStep(field.form, false);
+    }
+  });
+
+  var filters = document.querySelector("[data-pb-filters]");
+  if (filters && window.matchMedia && window.matchMedia("(max-width: 650px)").matches &&
+      !filters.hasAttribute("data-active")) {
+    filters.removeAttribute("open");
+  }
+  openLog();
+
   document.addEventListener("htmx:responseError", function () { clearMovingState(); });
   document.addEventListener("htmx:sendError", function () { clearMovingState(); });
 
   document.addEventListener("click", function (ev) {
+    var cancel = ev.target && ev.target.closest ? ev.target.closest("[data-pb-log-cancel]") : null;
+    if (cancel) {
+      ev.preventDefault();
+      closeLog();
+      return;
+    }
     var dismiss = ev.target && ev.target.closest ? ev.target.closest("[data-pb-alert-dismiss]") : null;
     if (!dismiss) return;
     var host = document.getElementById("prospect-board-alert");

@@ -46,6 +46,9 @@ class El {
     if (s === "[data-goto-ignore]") return this.hasAttribute("data-goto-ignore");
     if (s === "[data-pb-alert]") return this.hasAttribute("data-pb-alert");
     if (s === "[data-pb-alert-dismiss]") return this.hasAttribute("data-pb-alert-dismiss");
+    if (["[data-pb-log]", "[data-pb-log-focus]", "[data-pb-log-error]", "[data-pb-log-cancel]"].includes(s)) {
+      return this.hasAttribute(s.slice(1, -1));
+    }
     if (s === "[data-swap-focus]") return this.hasAttribute("data-swap-focus");
     if (s === ".pb-col") return this.classList.contains("pb-col");
     if (s === ".pb-col-body[data-lane]") return this.classList.contains("pb-col-body") && this.hasAttribute("data-lane");
@@ -79,7 +82,7 @@ class El {
   }
 }
 
-function harness() {
+function harness({ narrow = false, active = false } = {}) {
   const listeners = new Map();
   const htmxCalls = [];
   const toasts = [];
@@ -107,7 +110,16 @@ function harness() {
   alertP.textContent = "Handed off requires the reviewed opportunity handoff form.";
   const dismissBtn = alertBox.append(new El("button", { "data-pb-alert-dismiss": "" }));
 
+  const logHost = new El("div", { id: "prospect-board-log" });
+  const filters = new El("details", { open: "", "data-pb-filters": "", ...(active ? { "data-active": "" } : {}) });
+  filters.removeAttribute = (name) => { delete filters.attrs[name]; };
+
   const document = {
+    querySelector(sel) {
+      if (sel === "[data-pb-filters]") return filters;
+      if (sel === "[data-pb-log]") return logHost.querySelector(sel);
+      return null;
+    },
     addEventListener(type, fn) {
       if (!listeners.has(type)) listeners.set(type, []);
       listeners.get(type).push(fn);
@@ -120,6 +132,7 @@ function harness() {
     getElementById(id) {
       if (id === "prospect-board-alert") return alertHost;
       if (id === "prospect-board") return board;
+      if (id === "prospect-board-log") return logHost;
       return null;
     },
   };
@@ -127,6 +140,7 @@ function harness() {
     document,
     htmx: { ajax(method, url, opts) { htmxCalls.push({ method, url, opts }); } },
     miseToast(msg, kind) { toasts.push({ msg, kind }); },
+    matchMedia: () => ({ matches: narrow }),
     location: { reload() { reloaded = true; } },
     setTimeout(fn) { fn(); return 0; },
   };
@@ -148,6 +162,8 @@ function harness() {
     alertHost,
     alertBox,
     dismissBtn,
+    logHost,
+    filters,
     htmxCalls,
     toasts,
     get reloaded() { return reloaded; },
@@ -217,4 +233,50 @@ test("successful board swap clears prior refusal banner and focuses the LIVE boa
   assert.equal(h.alertHost.innerHTML, "");
   assert.equal(detachedStatus.focused, false);
   assert.equal(h.statusBanner.focused, true);
+});
+
+function openLog(h, { error = false } = {}) {
+  const dialog = h.logHost.append(new El("dialog", { "data-pb-log": "", open: "" }));
+  dialog.removeAttribute = (name) => { delete dialog.attrs[name]; };
+  dialog.showModal = () => { dialog.modal = true; };
+  dialog.close = () => { dialog.closed = true; };
+  dialog.heading = dialog.append(new El("h2", { "data-pb-log-focus": "" }));
+  if (error) dialog.error = dialog.append(new El("p", { "data-pb-log-error": "" }));
+  h.emit("htmx:afterSwap", { detail: { target: h.logHost } });
+  return dialog;
+}
+
+test("the log form opens as a modal and focuses its error when a save was refused", () => {
+  const fresh = harness();
+  fresh.card.classList.add("is-moving");
+  const dialog = openLog(fresh);
+  assert.equal(dialog.modal, true);
+  assert.equal(dialog.heading.focused, true);
+  assert.equal(fresh.card.classList.contains("is-moving"), false);
+
+  const refused = openLog(harness(), { error: true });
+  assert.equal(refused.error.focused, true);
+  assert.equal(refused.heading.focused, false);
+});
+
+test("a saved log closes the form, and Cancel closes it without leaving the page", () => {
+  const h = harness();
+  const dialog = openLog(h);
+  h.emit("htmx:afterSwap", { detail: { target: new El("div", { id: "prospect-board" }) } });
+  assert.equal(dialog.closed, true);
+  assert.equal(h.toasts.at(-1).kind, "ok");
+
+  const other = harness();
+  const open = openLog(other);
+  const cancel = open.append(new El("a", { "data-pb-log-cancel": "" }));
+  let prevented = false;
+  other.emit("click", { target: cancel, preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(open.closed, true);
+});
+
+test("filters fold on a phone unless one is in use", () => {
+  assert.equal(harness().filters.hasAttribute("open"), true);
+  assert.equal(harness({ narrow: true }).filters.hasAttribute("open"), false);
+  assert.equal(harness({ narrow: true, active: true }).filters.hasAttribute("open"), true);
 });

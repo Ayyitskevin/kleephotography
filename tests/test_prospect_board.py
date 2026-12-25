@@ -267,13 +267,72 @@ def test_days_since_and_attention():
     )
     assert overdue["tone"] == "urgent" and "overdue" in overdue["text"].lower()
 
-    waiting = rules.card_attention(
-        {"qualification": "potential_fit", "last_attempt_on": "2026-12-22"},
+
+def _line(today="2026-12-24", **facts):
+    return rules.card_attention(
+        {"qualification": "potential_fit", **facts},
         held=False,
         outreach_label="No outreach hold",
-        today="2026-12-24",
+        today=today,
     )
-    assert waiting["key"] == "their_move"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "facts,key,text",
+    [
+        ({}, "not_contacted", "Not contacted yet · no next step"),
+        (
+            {"last_contact_on": "2026-12-18", "last_contact_direction": "out"},
+            "waiting",
+            "Waiting · you tried 6 days ago",
+        ),
+        (
+            {"last_contact_on": "2026-12-17", "last_contact_direction": "out"},
+            "quiet",
+            "Quiet for 7 days · follow up or close",
+        ),
+        (
+            {"last_contact_on": "2026-12-23", "last_contact_direction": "in"},
+            "answered",
+            "They answered yesterday · your move",
+        ),
+        (
+            {
+                "last_contact_on": "2026-12-20",
+                "last_contact_direction": "out",
+                "last_contact_outcome": "conversation",
+            },
+            "talked",
+            "You talked 4 days ago · no next step",
+        ),
+        (
+            {"task_id": 1, "task_title": "Call back", "due_date": "2026-12-23"},
+            "overdue",
+            "Call back · 1 day overdue",
+        ),
+        (
+            {"task_id": 1, "task_title": "Call back", "due_date": "2026-12-26"},
+            "scheduled",
+            "Call back · Sat Dec 26",
+        ),
+        # A reply must never disappear behind a scheduled step.
+        (
+            {
+                "task_id": 1,
+                "task_title": "Call back",
+                "due_date": "2026-12-26",
+                "last_contact_on": "2026-12-24",
+                "last_contact_direction": "in",
+            },
+            "answered",
+            "They answered today · Call back · Sat Dec 26",
+        ),
+    ],
+)
+def test_card_says_one_true_thing(facts, key, text):
+    line = _line(**facts)
+    assert (line["key"], line["text"]) == (key, text)
 
 
 @pytest.mark.unit
@@ -423,7 +482,7 @@ def test_board_lanes_filters_holds_and_snooze_expiry(admin):
     assert "Alpha Bakery" in r.text
     assert "Zeta Lounge" not in r.text  # hidden until show_held=1
     assert "1 on hold" in r.text
-    assert "Value unknown" in r.text
+    assert "Value unknown" not in r.text and "No estimated value" not in r.text
     assert db.one("SELECT COUNT(*) AS n FROM audit_log")["n"] == before_audits
 
     # Toggle show_held=1 reveals On hold lane
@@ -516,12 +575,12 @@ def test_board_move_writes_audit_preserves_tasks_and_refuses_forged_moves(admin)
         == 1
     )
 
-    # 3. Forged move to handed_off or contacted returns 409 + refusal header + action link, writes nothing
-    for target, expected_link in (
-        ("handed_off", "/handoff"),
-        ("contacted", "#prospect-activity"),
-        ("engaged", "#prospect-activity"),
-        ("on_hold", "/outreach"),
+    # 3. Fact-gated moves write nothing: contact lanes open the log form, others link to their page
+    for target, host, expected in (
+        ("handed_off", "#prospect-board-alert", "/handoff"),
+        ("contacted", "#prospect-board-log", "What happened with Moveable Bistro?"),
+        ("engaged", "#prospect-board-log", "What happened with Moveable Bistro?"),
+        ("on_hold", "#prospect-board-alert", "/outreach"),
     ):
         r_ref = admin.post(
             f"{PROSPECTS}/{pid}/board-move",
@@ -530,10 +589,9 @@ def test_board_move_writes_audit_preserves_tasks_and_refuses_forged_moves(admin)
         )
         assert r_ref.status_code == 409
         assert r_ref.headers.get("X-Prospect-Board-Refusal") == "1"
-        assert r_ref.headers.get("HX-Retarget") == "#prospect-board-alert"
+        assert r_ref.headers.get("HX-Retarget") == host
         assert r_ref.headers.get("HX-Reswap") == "innerHTML"
-        assert 'role="alert"' in r_ref.text
-        assert expected_link in r_ref.text
+        assert expected in r_ref.text
     assert (
         db.one("SELECT qualification FROM prospects WHERE id=?", (pid,))["qualification"]
         == "potential_fit"

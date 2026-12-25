@@ -15,7 +15,7 @@
     <a class="pgtop-link" href="/admin/inbox">Inbound inquiries</a>
     <a class="pgtop-link" href="/admin/studio/clients">Clients</a>
     <a class="pgtop-link" href="/admin/studio">Studio pipeline</a>
-    <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/review-work?review=due&amp;q={{ q|urlencode }}">Review due ({{ due_count }})</a>
+    <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/review-work?review=due&amp;q={{ q|urlencode }}">Review all due ({{ review_due_count }})</a>
     <a class="sr-btn sr-btn--sm" href="/admin/studio/prospects/new"><svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-plus"/></svg> Add prospect</a>
   </div>
 </header>
@@ -29,6 +29,9 @@
       <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/follow-ups?q={{ q|urlencode }}">Daily follow-ups</a>
     </nav>
 
+    <details class="pb-filters" open data-pb-filters{% if q or specialty or show_held %} data-active{% endif %}>
+    <summary>Search and filter</summary>
+    <div class="pb-filters-body">
     <nav class="pb-group pb-specs" aria-label="Filter by specialty">
       <a class="sr-btn sr-btn--ghost sr-btn--sm{% if not specialty %} is-active{% endif %}" href="/admin/studio/prospects/board?q={{ q|urlencode }}{% if show_held %}&amp;show_held=1{% endif %}"{% if not specialty %} aria-current="true"{% endif %}>All specialties</a>
       {% for key, spec in specialties.items() %}
@@ -51,6 +54,8 @@
         {{ 'Hide held' if show_held else 'Show held' }} ({{ held_count }} on hold)
       </a>
     </div>
+    </div>
+    </details>
   </div>
 
   <div class="pb-summary" aria-label="Board summary">
@@ -60,12 +65,14 @@
       · <strong>{{ unplanned_count }}</strong> need next step
       · <strong>{{ held_count }}</strong> on hold
     </p>
-    <p class="muted pb-honesty">Contact is recorded manually. Nothing is sent from this board, and drag moves only update qualification — outreach, replies, holds, and handoffs stay backed by real records.</p>
+    <p class="muted pb-honesty">Nothing is sent from here. The board moves when you record what happened.</p>
   </div>
 
   <div id="prospect-board-alert" class="pb-alert-host" aria-live="assertive">
     {% if board_alert %}{% include "admin/_prospect_board_alert.html" %}{% endif %}
   </div>
+
+  <div id="prospect-board-log">{% include "admin/_prospect_board_log.html" %}</div>
 
   {% include "admin/_prospect_board.html" %}
 </main>

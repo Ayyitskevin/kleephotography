@@ -36,7 +36,6 @@ BOARD_LANES = (
         "label": "Needs research",
         "empty_hint": "Add a business to start researching outbound fits.",
         "open": True,
-        "step": 1,
         "dot_token": "--sr-ink-soft",
     },
     {
@@ -44,7 +43,6 @@ BOARD_LANES = (
         "label": "Ready to pitch",
         "empty_hint": "Qualify researched prospects as Potential fit to stage outreach.",
         "open": True,
-        "step": 2,
         "dot_token": "--sr-stock-re",
     },
     {
@@ -52,7 +50,6 @@ BOARD_LANES = (
         "label": "Outreach sent",
         "empty_hint": "Log an outgoing call, email, text, or visit on a prospect to track outreach.",
         "open": True,
-        "step": 3,
         "dot_token": "--sr-amber",
     },
     {
@@ -60,7 +57,6 @@ BOARD_LANES = (
         "label": "In conversation",
         "empty_hint": "Log a reported reply or live conversation to move prospects here.",
         "open": True,
-        "step": 4,
         "dot_token": "--sr-stock-pl",
     },
     {
@@ -68,7 +64,6 @@ BOARD_LANES = (
         "label": "Handed off",
         "empty_hint": "Use Start opportunity on an engaged prospect to link a real client and project.",
         "open": True,
-        "step": 5,
         "dot_token": "--sr-ok",
     },
     {
@@ -76,7 +71,6 @@ BOARD_LANES = (
         "label": "On hold",
         "empty_hint": "Paused, stopped, or fully channel-excluded prospects appear here.",
         "open": False,
-        "step": None,
         "dot_token": "--sr-warn",
     },
     {
@@ -84,13 +78,56 @@ BOARD_LANES = (
         "label": "Closed / Not fit",
         "empty_hint": "Prospects marked Not a fit or Not interested collect here.",
         "open": False,
-        "step": None,
         "dot_token": "--sr-ink-faint",
     },
 )
 BOARD_LANE_MAP = {lane["key"]: lane for lane in BOARD_LANES}
 BOARD_LANE_KEYS = tuple(lane["key"] for lane in BOARD_LANES)
 OPEN_BOARD_LANES = tuple(lane["key"] for lane in BOARD_LANES if lane["open"])
+# Same threshold as the project Sales review. It only changes the wording from
+# "Waiting" to "Quiet"; nothing closes or moves because of it.
+QUIET_DAYS = 7
+
+# One pick on the board's log form says channel, direction and outcome together.
+# Every entry is a combination contact_values() accepts; rarer ones stay on the
+# prospect page's full form.
+BOARD_LOG_GROUPS = (
+    (
+        "I reached out",
+        (
+            ("emailed", "Emailed them", "email", "out", "sent"),
+            ("texted", "Texted them", "sms", "out", "sent"),
+            ("no_answer", "Called, no answer", "call", "out", "no_answer"),
+            ("voicemail", "Called, left a voicemail", "call", "out", "voicemail"),
+            ("called_talked", "Called and talked", "call", "out", "conversation"),
+            ("visited", "Stopped by, nobody free", "in_person", "out", "attempted"),
+            ("visited_talked", "Stopped by and talked", "in_person", "out", "conversation"),
+            ("messaged", "Messaged another way", "other", "out", "attempted"),
+        ),
+    ),
+    (
+        "They got back to me",
+        (
+            ("they_emailed", "They emailed back", "email", "in", "reply_received"),
+            ("they_texted", "They texted back", "sms", "in", "reply_received"),
+            ("they_called", "They called and we talked", "call", "in", "conversation"),
+            ("they_replied", "They answered another way", "other", "in", "reply_received"),
+        ),
+    ),
+    (
+        "They said no",
+        (
+            ("no_email", "Not interested, by email", "email", "in", "not_interested"),
+            ("no_call", "Not interested, on a call", "call", "in", "not_interested"),
+            ("no_other", "Not interested, another way", "other", "in", "not_interested"),
+        ),
+    ),
+)
+BOARD_LOG_CHOICES = {
+    key: {"label": label, "channel": channel, "direction": direction, "outcome": outcome}
+    for _group, choices in BOARD_LOG_GROUPS
+    for key, label, channel, direction, outcome in choices
+}
 
 
 class ActivityError(Exception):
@@ -109,8 +146,10 @@ class BoardMoveRefused(ActivityError):
         action_label: str = "",
         action_href: str = "",
         status: int = 409,
+        opens_log: bool = False,
     ):
         super().__init__(message, status=status)
+        self.opens_log = opens_log
         self.action_label = action_label
         self.action_href = action_href
 
@@ -170,6 +209,26 @@ def task_change_values(action, version, note, due_date):
     return parsed_version, note, due_date
 
 
+def contact_values(channel, direction, outcome, occurred_on, notes, *, today):
+    """Validate one reported contact. Shared by the prospect page and the board."""
+    if channel not in CHANNELS or direction not in DIRECTIONS or outcome not in OUTCOMES:
+        raise ActivityError("Choose a listed channel, direction, and outcome.")
+    if (direction == "in" and outcome in {"attempted", "no_answer", "voicemail", "sent"}) or (
+        direction == "out" and outcome == "reply_received"
+    ):
+        raise ActivityError("That outcome does not match the contact direction.")
+    if outcome in {"no_answer", "voicemail"} and channel != "call":
+        raise ActivityError("No answer and left voicemail apply to phone calls.")
+    if outcome == "sent" and channel not in {"email", "sms"}:
+        raise ActivityError("Manually sent applies to email or text messages.")
+    occurred_on = date_value(occurred_on, "contact date")
+    if occurred_on > today:
+        raise ActivityError(
+            "Contact history cannot be dated in the future. Schedule a next action instead."
+        )
+    return occurred_on, clean_text(notes, "contact notes", 4000)
+
+
 def days_since(date_str: str | None, today: str) -> int | None:
     """Whole studio calendar days between an ISO YYYY-MM-DD date and today."""
     if not date_str or not today:
@@ -211,6 +270,21 @@ def lane_for(facts: dict, *, held: bool) -> str:
     return "research"
 
 
+def log_can_land(target_lane: str, facts: dict, *, held: bool, today: str) -> bool:
+    """Could recording a contact today put this prospect in the target lane?
+
+    Only decides whether a drop opens the log form. Saving never depends on it:
+    a true contact is recorded wherever its facts then place the prospect.
+    """
+    if target_lane == "contacted":
+        after = {**facts, "last_attempt_on": today}
+    elif target_lane == "engaged":
+        after = {**facts, "latest_response_outcome": "conversation"}
+    else:
+        return False
+    return lane_for(after, held=held) == target_lane
+
+
 def drop_plan(target_lane: str, facts: dict, *, held: bool) -> dict:
     """Decide whether moving a prospect to target_lane is a real qualification write or a refusal.
 
@@ -238,6 +312,13 @@ def drop_plan(target_lane: str, facts: dict, *, held: bool) -> dict:
             "kind": "refuse",
             "reason": "Handed off requires the reviewed opportunity handoff form. Moving a card cannot create a client or project.",
             "action": "handoff",
+        }
+
+    if target_lane in {"contacted", "engaged"} and facts.get("qualification") == "not_fit":
+        return {
+            "kind": "refuse",
+            "reason": "This prospect is marked Not a fit. Move it to Ready to pitch first, then log what happened.",
+            "action": "detail",
         }
 
     if target_lane == "contacted":
@@ -293,47 +374,62 @@ def drop_plan(target_lane: str, facts: dict, *, held: bool) -> dict:
     return {"kind": "qualify", "qualification": new_qual, "reopen": False}
 
 
+def _days(count: int) -> str:
+    return "1 day" if count == 1 else f"{count} days"
+
+
+def _ago(count: int) -> str:
+    return "today" if count == 0 else "yesterday" if count == 1 else f"{count} days ago"
+
+
+def short_date(value: str) -> str:
+    day = dt.date.fromisoformat(value)
+    return f"{day:%a %b} {day.day}"
+
+
 def card_attention(facts: dict, *, held: bool, outreach_label: str, today: str) -> dict:
-    """Closed-vocabulary attention signal for an outbound sales Kanban card."""
+    """The one status line on a board card, plus the rank that orders its lane.
+
+    Lower rank needs Kevin sooner. ``facts`` carries the newest contact by
+    (occurred_on, id), so an answer sent the same day as a reply counts as sent.
+    """
+
+    def line(key, tone, icon, text, rank):
+        return {"key": key, "tone": tone, "icon": icon, "text": text, "rank": rank}
+
     if facts.get("linked_project_id"):
         status = (facts.get("linked_project_status") or "").replace("_", " ").strip()
         text = f"Opportunity linked · {status.title()}" if status else "Opportunity linked"
-        return {"key": "handed_off", "tone": "ready", "icon": "i-check", "text": text}
-    latest_resp = facts.get("latest_response_outcome") or ""
-    if facts.get("qualification") == "not_fit" or latest_resp == "not_interested":
-        reason = "Not interested" if latest_resp == "not_interested" else "Marked not a fit"
-        return {"key": "closed", "tone": "calm", "icon": "i-circle", "text": reason}
+        return line("handed_off", "ready", "i-check", text, 6)
+    if facts.get("qualification") == "not_fit":
+        return line("closed", "calm", "i-circle", "Marked not a fit", 6)
+    if facts.get("latest_response_outcome") == "not_interested":
+        return line("closed", "calm", "i-circle", "Not interested", 6)
     if held:
-        return {"key": "held", "tone": "warn", "icon": "i-x", "text": outreach_label}
+        return line("held", "warn", "i-x", outreach_label, 6)
+
+    since = days_since(facts.get("last_contact_on"), today)
+    inbound = since is not None and facts.get("last_contact_direction") == "in"
     due_date = facts.get("due_date") or ""
     if facts.get("task_id") and due_date:
+        title = facts.get("task_title") or "Follow up"
+        lead = f"They answered {_ago(since)} · " if inbound else ""
         if due_date < today:
-            return {
-                "key": "your_move",
-                "tone": "urgent",
-                "icon": "i-warning",
-                "text": "Follow-up overdue",
-            }
+            late = _days(days_since(due_date, today) or 0)
+            return line("overdue", "urgent", "i-warning", f"{lead}{title} · {late} overdue", 0)
         if due_date == today:
-            return {
-                "key": "your_move",
-                "tone": "signal",
-                "icon": "i-calendar",
-                "text": "Follow-up due today",
-            }
-        return {
-            "key": "scheduled",
-            "tone": "calm",
-            "icon": "i-calendar",
-            "text": f"Next step {due_date}",
-        }
-    attempt = facts.get("last_attempt_on") or ""
-    reply = facts.get("last_reply_on") or ""
-    if attempt and (not reply or attempt > reply):
-        return {
-            "key": "their_move",
-            "tone": "calm",
-            "icon": "i-clock",
-            "text": "Waiting on reported reply",
-        }
-    return {"key": "your_move", "tone": "warn", "icon": "i-plus", "text": "Needs a next step"}
+            return line("due_today", "signal", "i-calendar", f"{lead}{title} · due today", 1)
+        text = f"{lead}{title} · {short_date(due_date)}"
+        if inbound:
+            return line("answered", "signal", "i-mail", text, 2)
+        return line("scheduled", "calm", "i-calendar", text, 5)
+    if since is None:
+        return line("not_contacted", "warn", "i-plus", "Not contacted yet · no next step", 3)
+    if inbound:
+        return line("answered", "signal", "i-mail", f"They answered {_ago(since)} · your move", 2)
+    if facts.get("last_contact_outcome") == "conversation":
+        return line("talked", "warn", "i-plus", f"You talked {_ago(since)} · no next step", 3)
+    if since >= QUIET_DAYS:
+        text = f"Quiet for {_days(since)} · follow up or close"
+        return line("quiet", "warn", "i-clock", text, 3)
+    return line("waiting", "calm", "i-clock", f"Waiting · you tried {_ago(since)}", 4)

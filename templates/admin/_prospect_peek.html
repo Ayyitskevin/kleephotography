@@ -2,6 +2,11 @@
    Strictly read-only on GET; device links never record contact; Move form is the
    keyboard & mobile equivalent of drag-and-drop and posts to /board-move. #}
 <div class="pb-peek-inner">
+  <div class="pb-peek-links">
+    <a class="sr-btn sr-btn--sm" href="/admin/studio/prospects/{{ card.id }}/board-log{{ board_query }}"
+       hx-get="/admin/studio/prospects/{{ card.id }}/board-log{{ board_query }}"
+       hx-target="#prospect-board-log" hx-swap="innerHTML">Log contact</a>
+  </div>
   <p class="pb-peek-who">
     <strong>{{ card.business }}</strong>{% if card.contact_name %} · {{ card.contact_name }}{% endif %}
     <span class="sr-badge">{{ qualifications[card.qualification] }}</span>
@@ -38,7 +43,7 @@
     {% endif %}
   </div>
   {% if card.email or card.phone %}
-  <p class="pb-peek-note muted">Device links open your mail/phone app; log contact manually afterward.</p>
+  <p class="pb-peek-note muted">Device links open your mail or phone app. Nothing is recorded until you log it.</p>
   {% endif %}
   {% endif %}
 
@@ -63,6 +68,31 @@
     </div>
   </dl>
 
+  {% if not card.task_id and not card.outreach.held and card.lane not in ('closed', 'handed_off') %}
+  <form class="pb-peek-move"
+        method="post"
+        action="/admin/studio/prospects/{{ card.id }}/board-plan"
+        hx-post="/admin/studio/prospects/{{ card.id }}/board-plan"
+        hx-target="#prospect-board"
+        hx-swap="outerHTML">
+    <input type="hidden" name="operation_key" value="{{ plan_key }}">
+    <input type="hidden" name="q" value="{{ q }}">
+    <input type="hidden" name="specialty" value="{{ specialty }}">
+    <input type="hidden" name="show_held" value="{{ '1' if show_held else '' }}">
+    <label for="pb-plan-{{ card.id }}">Set a next step</label>
+    <input id="pb-plan-{{ card.id }}" name="title" maxlength="200" required
+           value="{{ {'research': 'Research this business', 'ready': 'Send the first pitch', 'engaged': 'Reply and suggest a time'}.get(card.lane, 'Follow up') }}">
+    <div class="pb-peek-move-row">
+      <select name="due_date" aria-label="When">
+        {% for label, day in next_dates %}
+        <option value="{{ day }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="sr-btn sr-btn--sm">Set</button>
+    </div>
+  </form>
+  {% endif %}
+
   <form class="pb-peek-move"
         method="post"
         action="/admin/studio/prospects/{{ card.id }}/board-move"
@@ -85,7 +115,7 @@
   </form>
 
   <div class="pb-peek-links">
-    <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/{{ card.id }}{{ board_query }}#prospect-activity">Log contact / next step</a>
+    <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/{{ card.id }}{{ board_query }}#prospect-activity">Open full record</a>
     {% if card.can_draft %}
     <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/{{ card.id }}/drafts" target="_blank" rel="noopener" title="Opens an editable draft starter; does not send">Prepare draft{% if card.draft_count %} ({{ card.draft_count }}){% endif %} <svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-external"/></svg></a>
     {% else %}
