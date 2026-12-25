@@ -5,6 +5,7 @@ import datetime as dt
 from contextlib import closing
 
 from .. import config, db, outreach
+from ..invoice_balance import OUTSTANDING_CENTS
 from . import common, prospect_followups, studio
 
 # Active sales-funnel stages for the Home pipeline strip (archived is terminal,
@@ -20,6 +21,8 @@ PIPELINE_STAGES = [
     ("project_closed", "Closed"),
     ("archived", "Archived"),
 ]
+
+_OWING = f"i.status IN ('sent','viewed','deposit_paid') AND ({OUTSTANDING_CENTS}) > 0"
 
 
 def _ctx_greeting(today: dt.date) -> dict:
@@ -69,9 +72,8 @@ def _ctx_headline_counts(today_iso: str) -> dict:
         (today_iso, today_iso),
     )["n"]
     overdue_inv = db.one(
-        """SELECT COUNT(*) AS n FROM invoices
-           WHERE status IN ('sent','viewed','deposit_paid')
-             AND due_date IS NOT NULL AND due_date < ?""",
+        f"""SELECT COUNT(*) AS n FROM invoices i
+            WHERE {_OWING} AND i.due_date IS NOT NULL AND i.due_date < ?""",
         (today_iso,),
     )["n"]
     retainer_drafts = db.one(
@@ -267,14 +269,15 @@ def _ctx_invoices(today_iso: str) -> dict:
     last) and what recently settled. Overdue is judged on the wall clock — an
     invoice must not read LATE hours before the client's day is over."""
     open_invoices = db.all_(
-        """SELECT i.id, i.title, i.total_cents, i.deposit_cents, i.status,
+        f"""SELECT i.id, i.title, i.total_cents, i.deposit_cents, i.status,
+                  {OUTSTANDING_CENTS} AS outstanding_cents,
                   i.due_date, c.name AS client_name, c.company,
                   (i.due_date IS NOT NULL AND i.due_date < ?)
                     AS overdue
            FROM invoices i
            JOIN projects p ON p.id=i.project_id
            JOIN clients c ON c.id=p.client_id
-           WHERE i.status IN ('sent','viewed','deposit_paid')
+           WHERE {_OWING}
            ORDER BY (i.due_date IS NULL), i.due_date ASC LIMIT 6""",
         (today_iso,),
     )
@@ -379,10 +382,10 @@ def _ctx_next_steps(dismissed_today: set, today_iso: str) -> list:
     budget."""
     next_steps: list[dict] = []
     for r in db.all_(
-        """SELECT i.id, i.title, i.due_date, c.name AS client_name, c.company
+        f"""SELECT i.id, i.title, i.due_date, c.name AS client_name, c.company
            FROM invoices i JOIN projects p ON p.id=i.project_id
            JOIN clients c ON c.id=p.client_id
-           WHERE i.status IN ('sent','viewed','deposit_paid')
+           WHERE {_OWING}
              AND i.due_date IS NOT NULL AND i.due_date < ?
            ORDER BY i.due_date ASC LIMIT 5""",
         (today_iso,),
@@ -593,10 +596,11 @@ def _ctx_on_deck(
         if not r["overdue"]:
             continue
         who = r["company"] or r["client_name"]
+        dollars, cents = divmod(r["outstanding_cents"], 100)
         _deck(
             "money",
             "amber",
-            f"Nudge — {r['title']} · ${(r['total_cents'] or 0) // 100:,}",
+            f"Nudge — {r['title']} · ${dollars:,}.{cents:02d} outstanding",
             f"{who} · due {r['due_date']}",
             f"/admin/studio/invoices/{r['id']}",
             "Nudge",

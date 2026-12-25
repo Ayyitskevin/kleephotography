@@ -14,6 +14,7 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
 from .. import config, db, security
+from ..invoice_balance import OUTSTANDING_CENTS
 from ..redirects import redirect_local
 from ..render import templates
 from . import gallery as public_gallery
@@ -56,7 +57,9 @@ def next_step(proposals, contracts, invoices, gallery, gallery_expired: bool) ->
     page's). The primary is the first outstanding item in the order proposal →
     contract → invoice → gallery; sections holding something outstanding come
     first, the rest follow in the same order. Whether an invoice still owes
-    anything is pay.next_payment's answer — no money math here."""
+    anything is pay.next_payment's answer. Reuse that decision for the label
+    and amount of the next installment, not the whole outstanding balance."""
+    payments = {d["slug"]: pay.next_payment(d) for d in invoices}
     states = {
         "proposal": {
             d["slug"]: "outstanding"
@@ -71,7 +74,7 @@ def next_step(proposals, contracts, invoices, gallery, gallery_expired: bool) ->
             for d in contracts
         },
         "invoice": {
-            d["slug"]: "outstanding" if pay.next_payment(d)[0] > 0 else "done" for d in invoices
+            slug: "outstanding" if amount > 0 else "done" for slug, (amount, _) in payments.items()
         },
         "gallery": None if gallery is None else "closed" if gallery_expired else "outstanding",
     }
@@ -93,6 +96,7 @@ def next_step(proposals, contracts, invoices, gallery, gallery_expired: bool) ->
     open_kinds = [kind for kind in present if open_slugs[kind]]
     return {
         "primary": (open_kinds[0], open_slugs[open_kinds[0]][0]) if open_kinds else None,
+        "payments": payments,
         "states": states,
         "order": open_kinds + [kind for kind in present if kind not in open_kinds],
     }
@@ -119,9 +123,12 @@ def view(request: Request, slug: str):
         (p["id"],),
     )
     invoices = db.all_(
-        """SELECT slug, title, status, total_cents, deposit_cents, due_date
-                          FROM invoices WHERE project_id=? AND status!='draft'
-                          ORDER BY created_at DESC""",
+        f"""SELECT i.slug, i.title, i.status, i.total_cents, i.deposit_cents, i.due_date,
+                  {OUTSTANDING_CENTS} AS outstanding_cents,
+                  SUM(pm.amount_cents) AS received_cents
+           FROM invoices i LEFT JOIN payments pm ON pm.invoice_id=i.id
+           WHERE i.project_id=? AND i.status!='draft'
+           GROUP BY i.id ORDER BY i.created_at DESC, i.id DESC""",
         (p["id"],),
     )
     gallery = None
