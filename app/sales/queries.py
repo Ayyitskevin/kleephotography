@@ -63,6 +63,10 @@ def _enrich_card(row: dict, policy: dict, today: str) -> dict:
         if row.get("task_id") and due_date
         else "linked"
         if row.get("linked_project_id")
+        else "closed"
+        if lane == "closed"
+        else "held"
+        if lane == "on_hold"
         else "unplanned"
     )
     return {
@@ -149,12 +153,7 @@ def board_projection(
         1 for c in cards if not c["outreach"]["held"] and c["due_state"] in {"overdue", "today"}
     )
     unplanned_count = sum(
-        1
-        for c in cards
-        if not c["outreach"]["held"]
-        and not c["task_id"]
-        and not c["linked_project_id"]
-        and c["qualification"] != "not_fit"
+        1 for c in cards if c["lane"] in rules.OPEN_BOARD_LANES and c["due_state"] == "unplanned"
     )
     active_count = sum(lane_counts[k] for k in rules.OPEN_BOARD_LANES)
     held_count = lane_counts["on_hold"]

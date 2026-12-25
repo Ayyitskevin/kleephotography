@@ -2,7 +2,7 @@
    Swapped whole via HTMX after an allowed qualification move so counts and share
    bars stay server-true. Fact-gated drops (Outreach sent, In conversation, Handed off,
    On hold) return HTTP 409 with an inline alert pointing to the real reviewed form. #}
-<div class="pb-board" id="prospect-board"
+<div class="pb-board" id="prospect-board" tabindex="-1"
      data-prospect-board="/admin/studio/prospects/{pid}/board-move"
      data-board-q="{{ q }}"
      data-board-specialty="{{ specialty }}"
@@ -83,6 +83,10 @@
             <span class="sr-badge"><svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-calendar"/></svg> Upcoming · <time datetime="{{ c.due_date }}">{{ c.due_date }}</time></span>
             {% elif c.due_state == 'linked' %}
             <span class="sr-badge"><svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-check"/></svg> Linked to project</span>
+            {% elif c.due_state == 'closed' %}
+            <span class="sr-badge"><svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-circle"/></svg> Closed</span>
+            {% elif c.due_state == 'held' %}
+            <span class="sr-badge is-warn"><svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-clock"/></svg> On hold</span>
             {% else %}
             <span class="sr-badge is-warn"><svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-plus"/></svg> Needs next step</span>
             {% endif %}

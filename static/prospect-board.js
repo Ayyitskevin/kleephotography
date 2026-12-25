@@ -105,19 +105,17 @@
     }
   });
 
-  /* Handle structured 409/400 refusals from /board-move without reloading or losing focus. */
+  /* Handle structured 409/400 refusals from /board-move without reloading or losing focus.
+     The server sends HX-Retarget: #prospect-board-alert and HX-Reswap: innerHTML so htmx 1.9
+     replaces only the inner banner (preserving #prospect-board-alert across repeated refusals). */
   document.addEventListener("htmx:beforeSwap", function (ev) {
     var xhr = ev.detail && ev.detail.xhr;
     if (!xhr) return;
     var isRefusal = xhr.getResponseHeader && xhr.getResponseHeader("X-Prospect-Board-Refusal") === "1";
     if (!isRefusal) return;
     clearMovingState();
-    var host = document.getElementById("prospect-board-alert");
-    if (!host) return;
     ev.detail.shouldSwap = true;
     ev.detail.isError = false;
-    ev.detail.target = host;
-    ev.detail.swapOverride = "innerHTML";
   });
 
   document.addEventListener("htmx:afterSwap", function (ev) {
@@ -136,6 +134,12 @@
       clearMovingState();
       var alertHost = document.getElementById("prospect-board-alert");
       if (alertHost) alertHost.innerHTML = "";
+      var statusEl = target.querySelector("[data-swap-focus]");
+      if (statusEl && statusEl.focus) {
+        statusEl.focus({ preventScroll: false });
+      } else if (target.focus) {
+        target.focus({ preventScroll: false });
+      }
     }
   });
 

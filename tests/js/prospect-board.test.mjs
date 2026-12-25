@@ -46,6 +46,7 @@ class El {
     if (s === "[data-goto-ignore]") return this.hasAttribute("data-goto-ignore");
     if (s === "[data-pb-alert]") return this.hasAttribute("data-pb-alert");
     if (s === "[data-pb-alert-dismiss]") return this.hasAttribute("data-pb-alert-dismiss");
+    if (s === "[data-swap-focus]") return this.hasAttribute("data-swap-focus");
     if (s === ".pb-col") return this.classList.contains("pb-col");
     if (s === ".pb-col-body[data-lane]") return this.classList.contains("pb-col-body") && this.hasAttribute("data-lane");
     return false;
@@ -91,6 +92,7 @@ function harness() {
     "data-board-specialty": "fb",
     "data-board-show-held": "1",
   });
+  const statusBanner = board.append(new El("p", { "data-swap-focus": "" }));
   const colResearch = board.append(new El("section", { "data-lane": "research" }, ["pb-col"]));
   const bodyResearch = colResearch.append(new El("div", { "data-lane": "research" }, ["pb-col-body"]));
   const card = bodyResearch.append(
@@ -139,6 +141,7 @@ function harness() {
   return {
     window,
     board,
+    statusBanner,
     card,
     bodyResearch,
     bodyReady,
@@ -178,7 +181,7 @@ test("dropping on the same lane is a no-op", () => {
   assert.equal(h.htmxCalls.length, 0);
 });
 
-test("409 refusal retargets to alert host without reload and focuses alert with warn toast", () => {
+test("409 refusal enables swap without reload and focuses alert with warn toast", () => {
   const h = harness();
   h.card.classList.add("is-moving");
   const beforeEv = {
@@ -186,14 +189,12 @@ test("409 refusal retargets to alert host without reload and focuses alert with 
       xhr: { status: 409, getResponseHeader: (k) => (k === "X-Prospect-Board-Refusal" ? "1" : null) },
       shouldSwap: false,
       isError: true,
-      target: h.board,
+      target: h.alertHost,
     },
   };
   h.emit("htmx:beforeSwap", beforeEv);
   assert.equal(beforeEv.detail.shouldSwap, true);
   assert.equal(beforeEv.detail.isError, false);
-  assert.equal(beforeEv.detail.target, h.alertHost);
-  assert.equal(beforeEv.detail.swapOverride, "innerHTML");
   assert.equal(h.card.classList.contains("is-moving"), false);
   assert.equal(h.reloaded, false);
 
@@ -207,9 +208,10 @@ test("409 refusal retargets to alert host without reload and focuses alert with 
   assert.equal(h.alertHost.innerHTML, "");
 });
 
-test("successful board swap clears any prior refusal banner", () => {
+test("successful board swap clears prior refusal banner and restores keyboard focus", () => {
   const h = harness();
   h.alertHost.innerHTML = "<div role='alert'>old</div>";
   h.emit("htmx:afterSwap", { detail: { target: h.board } });
   assert.equal(h.alertHost.innerHTML, "");
+  assert.equal(h.statusBanner.focused, true);
 });

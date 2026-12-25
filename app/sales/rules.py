@@ -273,10 +273,7 @@ def drop_plan(target_lane: str, facts: dict, *, held: bool) -> dict:
         }
 
     if current == "closed":
-        if (
-            facts.get("latest_response_outcome") == "not_interested"
-            and facts.get("qualification") != "not_fit"
-        ):
+        if facts.get("latest_response_outcome") == "not_interested":
             return {
                 "kind": "refuse",
                 "reason": "This prospect is closed because their latest recorded response was Not interested. Log a newer reply or conversation to reopen.",

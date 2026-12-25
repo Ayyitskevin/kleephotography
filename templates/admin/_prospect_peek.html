@@ -48,7 +48,7 @@
       <dd>{{ card.last_attempt_on or 'None recorded' }}</dd>
     </div>
     <div>
-      <dt>Last reported reply</dt>
+      <dt>Last reported response</dt>
       <dd>{{ card.last_reply_on or 'None recorded' }}{% if card.latest_response_outcome == 'not_interested' %} (Not interested){% endif %}</dd>
     </div>
     <div>
@@ -87,7 +87,7 @@
   <div class="pb-peek-links">
     <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/{{ card.id }}{{ board_query }}#prospect-activity">Log contact / next step</a>
     {% if card.can_draft %}
-    <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/{{ card.id }}/drafts" target="_blank" rel="noopener" title="Opens an editable draft starter; does not send">Prepare draft <svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-external"/></svg></a>
+    <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/{{ card.id }}/drafts" target="_blank" rel="noopener" title="Opens an editable draft starter; does not send">Prepare draft{% if card.draft_count %} ({{ card.draft_count }}){% endif %} <svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-external"/></svg></a>
     {% else %}
     <span class="pb-peek-note muted">Drafting unavailable while {{ 'on hold' if card.outreach.held else 'closed' }}.</span>
     {% endif %}

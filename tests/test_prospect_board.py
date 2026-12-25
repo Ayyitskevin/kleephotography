@@ -148,7 +148,7 @@ def _seed_handoff(pid: int) -> int:
     return proj_id
 
 
-def _side_table_counts() -> dict[str, int]:
+def _side_table_snapshot() -> dict[str, list[dict]]:
     tables = (
         "prospect_contact_events",
         "prospect_handoffs",
@@ -157,7 +157,10 @@ def _side_table_counts() -> dict[str, int]:
         "clients",
         "projects",
     )
-    return {t: db.one(f"SELECT COUNT(*) AS n FROM {db.ident(t, tables)}")["n"] for t in tables}
+    return {
+        t: [dict(r) for r in db.all_(f"SELECT * FROM {db.ident(t, tables)} ORDER BY rowid")]
+        for t in tables
+    }
 
 
 # ── Pure unit tests ──────────────────────────────────────────────────────────
@@ -244,6 +247,8 @@ def test_drop_plan_gates_fact_lanes_and_allows_qualification():
     }
     not_int = {"qualification": "potential_fit", "latest_response_outcome": "not_interested"}
     assert rules.drop_plan("ready", not_int, held=False)["kind"] == "refuse"
+    both_closed = {"qualification": "not_fit", "latest_response_outcome": "not_interested"}
+    assert rules.drop_plan("ready", both_closed, held=False)["kind"] == "refuse"
 
 
 @pytest.mark.unit
@@ -468,7 +473,7 @@ def test_peek_respects_channel_blocks_and_holds(admin):
 def test_board_move_writes_audit_preserves_tasks_and_refuses_forged_moves(admin):
     pid = _seed_prospect("Moveable Bistro", qualification="unreviewed")
     tid = _seed_task(pid, title="Check dining room lighting", due_date="2026-12-25")
-    before_side = _side_table_counts()
+    before_side = _side_table_snapshot()
 
     # 1. Valid HTMX move: research -> ready
     r = admin.post(
@@ -482,7 +487,7 @@ def test_board_move_writes_audit_preserves_tasks_and_refuses_forged_moves(admin)
         db.one("SELECT qualification FROM prospects WHERE id=?", (pid,))["qualification"]
         == "potential_fit"
     )
-    assert _side_table_counts() == before_side  # No contact, handoff, task, or pref side-effects
+    assert _side_table_snapshot() == before_side  # Exact row equality across all side tables
     task = db.one("SELECT done, canceled_at, version FROM tasks WHERE id=?", (tid,))
     assert task["done"] == 0 and task["canceled_at"] is None and task["version"] == 1
     audits = db.all_(
@@ -524,13 +529,15 @@ def test_board_move_writes_audit_preserves_tasks_and_refuses_forged_moves(admin)
         )
         assert r_ref.status_code == 409
         assert r_ref.headers.get("X-Prospect-Board-Refusal") == "1"
+        assert r_ref.headers.get("HX-Retarget") == "#prospect-board-alert"
+        assert r_ref.headers.get("HX-Reswap") == "innerHTML"
         assert 'role="alert"' in r_ref.text
         assert expected_link in r_ref.text
     assert (
         db.one("SELECT qualification FROM prospects WHERE id=?", (pid,))["qualification"]
         == "potential_fit"
     )
-    assert _side_table_counts() == before_side
+    assert _side_table_snapshot() == before_side
 
     # 4. Stale expected qualification returns 409 and writes nothing
     r_stale = admin.post(
@@ -655,3 +662,121 @@ def test_escaping_and_both_css_modes(admin, monkeypatch):
     assert r_peek.status_code == 200
     assert "<script>alert" not in r_peek.text
     assert "<b>Chef</b>" not in r_peek.text
+
+
+@pytest.mark.integration
+def test_http_refusals_out_of_handed_off_held_and_not_interested(admin):
+    # 1. Handed-off prospect cannot move to ready or closed
+    p_ho = _seed_prospect(
+        "Handed Off Co", email="ho@ex.com", phone="8285550120", qualification="potential_fit"
+    )
+    _seed_handoff(p_ho)
+    for target in ("ready", "closed"):
+        r = admin.post(
+            f"{PROSPECTS}/{p_ho}/board-move",
+            data={"to": target, "expected": "potential_fit"},
+            headers={"HX-Request": "true"},
+        )
+        assert r.status_code == 409
+        assert r.headers.get("HX-Reswap") == "innerHTML"
+        assert "/admin/studio/projects/" in r.text
+
+    # 2. On-hold prospect cannot move to ready (must update outreach preferences)
+    p_held = _seed_prospect(
+        "Held Co", email="held@ex.com", phone="8285550121", qualification="potential_fit"
+    )
+    _seed_pref(p_held, mode="stopped", reason="Hold test")
+    r_held = admin.post(
+        f"{PROSPECTS}/{p_held}/board-move",
+        data={"to": "ready", "expected": "potential_fit"},
+        headers={"HX-Request": "true"},
+    )
+    assert r_held.status_code == 409
+    assert "/outreach" in r_held.text
+
+    # 3. Closed via not_interested (both alone and combined with not_fit) cannot reopen by drag
+    for qual, suffix in (("potential_fit", "122"), ("not_fit", "123")):
+        p_ni = _seed_prospect(
+            f"Not Interested {qual}",
+            email=f"ni{suffix}@ex.com",
+            phone=f"8285550{suffix}",
+            qualification=qual,
+        )
+        _seed_contact(
+            p_ni,
+            channel="email",
+            direction="in",
+            outcome="not_interested",
+            occurred_on="2026-12-20",
+        )
+        r_ni = admin.post(
+            f"{PROSPECTS}/{p_ni}/board-move",
+            data={"to": "ready", "expected": qual},
+            headers={"HX-Request": "true"},
+        )
+        assert r_ni.status_code == 409
+        assert "#prospect-activity" in r_ni.text
+
+
+@pytest.mark.integration
+def test_closed_and_held_cards_never_show_needs_next_step_and_edit_keeps_board_return(admin):
+    p_closed = _seed_prospect(
+        "Closed Venue", email="cl@ex.com", phone="8285550130", qualification="not_fit"
+    )
+    p_ni = _seed_prospect(
+        "Declined Venue", email="dc@ex.com", phone="8285550131", qualification="potential_fit"
+    )
+    _seed_contact(
+        p_ni, channel="email", direction="in", outcome="not_interested", occurred_on="2026-12-20"
+    )
+    p_held = _seed_prospect(
+        "Paused Venue", email="ps@ex.com", phone="8285550132", qualification="potential_fit"
+    )
+    _seed_pref(p_held, mode="stopped", reason="Paused")
+
+    proj = queries.board_projection(today="2026-12-24", show_held=True)
+    assert proj["unplanned_count"] == 0
+
+    r = admin.get(f"{BOARD}?show_held=1")
+    assert r.status_code == 200
+    assert "Needs next step" not in r.text
+
+    # Editing from the board keeps Back to sales board across POST redirect
+    r_save = admin.post(
+        f"{PROSPECTS}/{p_closed}?board=1&specialty=fb",
+        data={
+            "business": "Closed Venue",
+            "contact_name": "Maya Chen",
+            "email": "cl@ex.com",
+            "phone": "8285550130",
+            "specialty": "fb",
+            "source": "Walk-in research",
+            "qualification": "not_fit",
+            "expected_qualification": "not_fit",
+            "notes": "Updated notes from board detour.",
+        },
+        follow_redirects=True,
+    )
+    assert r_save.status_code == 200
+    assert "Back to sales board" in r_save.text
+    assert "/admin/studio/prospects/board?specialty=fb" in r_save.text
+
+
+@pytest.mark.integration
+def test_lane_card_cap_discloses_truncation(admin):
+    for i in range(105):
+        _seed_prospect(
+            f"Volume Prospect {i:03d}",
+            email=f"vol{i}@ex.com",
+            phone=f"828555{1000 + i:04d}",
+            qualification="unreviewed",
+        )
+    proj = queries.board_projection(today="2026-12-24")
+    research_col = next(c for c in proj["columns"] if c["key"] == "research")
+    assert research_col["count"] == 105
+    assert len(research_col["cards"]) == 100
+    assert research_col["truncated"] == 5
+
+    r = admin.get(BOARD)
+    assert r.status_code == 200
+    assert "Showing first 100 of 105" in r.text

@@ -77,6 +77,11 @@ def redirect_to_prospect(prospect_id, request=None):
             + context["review_query"]
             + f"&prospect_id={context.get('review_origin', prospect_id)}"
         )
+    if request is not None and (bctx := board_context(request)):
+        try:
+            return redirect_local(f"{default}/{prospect_id}{bctx['board_query']}")
+        except HTTPException:
+            return redirect_local(default)
     try:
         return redirect_local(f"{default}/{prospect_id}")
     except HTTPException:

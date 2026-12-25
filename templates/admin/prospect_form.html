@@ -36,7 +36,7 @@
     {% include "admin/_prospect_activity.html" %}
     <h2 class="sr-prospect-research-heading"{% if review_query and not error %} tabindex="-1" data-prospect-focus{% endif %}>Research and qualification</h2>
   {% endif %}
-  <form method="post" class="stack-form sr-prospect-form" action="{{ '/admin/studio/prospects/' ~ prospect_id if prospect_id else '/admin/studio/prospects/review' }}{{ review_query|default('') }}">
+  <form method="post" class="stack-form sr-prospect-form" action="{{ '/admin/studio/prospects/' ~ prospect_id if prospect_id else '/admin/studio/prospects/review' }}{{ review_query or board_query|default('') }}">
     {% if prospect_id %}<input type="hidden" name="expected_qualification" value="{{ expected_qualification|default(values.qualification or '') }}">{% endif %}
     <div class="sr-prospect-grid">
       <label class="sr-field"><span class="sr-label">Business / venue <span class="sr-req">*</span></span>

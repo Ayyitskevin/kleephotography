@@ -164,7 +164,11 @@ def move_prospect_on_board(
                 "admin/_prospect_board_alert.html",
                 {"board_alert": alert},
                 status_code=err.status,
-                headers={"X-Prospect-Board-Refusal": "1"},
+                headers={
+                    "X-Prospect-Board-Refusal": "1",
+                    "HX-Retarget": "#prospect-board-alert",
+                    "HX-Reswap": "innerHTML",
+                },
             )
         ctx = _board_template_ctx(**filters, board_alert=alert)
         return templates.TemplateResponse(
