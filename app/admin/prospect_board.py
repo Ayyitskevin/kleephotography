@@ -94,6 +94,8 @@ def _log_form(prospect_id: int, filters: dict, *, values=None, error="") -> dict
             "next_due": values["next_due"]
             if values["task_choice"] in {"none", "done_next"}
             else "",
+            # Switched-off boxes are not posted, so the title may be missing here.
+            "next_title": values["next_title"].strip() or "Follow up",
         }
     dates = _next_step_dates() if plannable else []
     if values["next_due"] and values["next_due"] not in {day for _, day in dates}:

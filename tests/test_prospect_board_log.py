@@ -190,9 +190,14 @@ def test_done_nothing_next_never_comes_back_as_a_new_step(admin):  # noqa: F811
     pid = _seed_prospect("Nothing Next Bistro", qualification="potential_fit")
     tid = _seed_task(pid, due_date=TODAY)
     commands.change_followup(pid, tid, action="complete", version="1", note="Done elsewhere")
-    r = _save(admin, pid, _entry(task_choice="done", task_id=str(tid), version="1", next_due=""))
+    r = _save(
+        admin,
+        pid,
+        _entry(task_choice="done", task_id=str(tid), version="1", next_title="", next_due=""),
+    )
     assert r.status_code == 409
     assert "selected" not in r.text.split("data-pb-log-due", 1)[1]
+    assert re.search(r'name="next_title"[^>]*value="Follow up"', r.text)
 
 
 @pytest.mark.integration
