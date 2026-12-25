@@ -25,7 +25,7 @@ from ..gallery_comments import cascade_status, resolve_comment_parent, video_com
 from ..redirects import redirect_local
 from ..render import templates
 from ..safe_path import path_within
-from . import common, studio
+from . import common, proofing, studio
 
 log = logging.getLogger("mise.admin.galleries")
 router = APIRouter(prefix="/admin", dependencies=[Depends(security.require_admin)])
@@ -225,7 +225,9 @@ def admin_root():
 
 @router.get("/galleries", response_class=HTMLResponse)
 def dashboard(request: Request):
-    gs = db.all_("""SELECT g.*,
+    gs = db.all_(
+        proofing.GALLERY_PROGRESS
+        + """SELECT g.*,
                     (SELECT COUNT(*) FROM assets a WHERE a.gallery_id=g.id) AS n_assets,
                     (SELECT COUNT(*) FROM assets a WHERE a.gallery_id=g.id
                       AND a.status='pending') AS n_pending,
@@ -233,18 +235,12 @@ def dashboard(request: Request):
                       WHERE a.gallery_id=g.id) AS n_fav,
                     (SELECT COUNT(*) FROM downloads d WHERE d.gallery_id=g.id) AS n_dl,
                     (SELECT COUNT(*) FROM visitors v WHERE v.gallery_id=g.id) AS n_visitors,
-                    (SELECT COUNT(*) FROM sections s
-                      WHERE s.gallery_id=g.id AND s.proof_target IS NOT NULL
-                        AND s.proof_target > 0) AS n_proof,
-                    (SELECT COUNT(*) FROM sections s
-                      WHERE s.gallery_id=g.id AND s.proof_target IS NOT NULL
-                        AND s.proof_target > 0
-                        AND (SELECT COUNT(DISTINCT f.asset_id) FROM favorites f
-                             JOIN assets a ON a.id=f.asset_id
-                             WHERE a.section_id=s.id) < s.proof_target)
-                      AS n_proof_pending
-                    FROM galleries g WHERE g.type='gallery'
-                    ORDER BY g.created_at DESC""")
+                    COALESCE(pr.chapters, 0) AS n_proof,
+                    COALESCE(pr.pending, 0) AS n_proof_pending
+                    FROM galleries g LEFT JOIN proofing pr ON pr.gallery_id=g.id
+                    WHERE g.type='gallery'
+                    ORDER BY g.created_at DESC"""
+    )
     today = studio._today()
     failed_jobs = db.one("SELECT COUNT(*) AS n FROM jobs WHERE status='failed'")["n"]
     # Originals only — the strip sums assets.bytes and the template says
@@ -439,16 +435,6 @@ def create_transfer(
 @router.get("/galleries/{gallery_id}", response_class=HTMLResponse)
 def gallery_detail(request: Request, gallery_id: int):
     g = get_gallery(gallery_id)
-    # unique-asset selection counts per section (proofing progress signal for admin)
-    section_picks = {
-        r["section_id"]: r["n"]
-        for r in db.all_(
-            """SELECT a.section_id, COUNT(DISTINCT f.asset_id) AS n
-           FROM favorites f JOIN assets a ON a.id=f.asset_id
-           WHERE a.gallery_id=? GROUP BY a.section_id""",
-            (gallery_id,),
-        )
-    }
     public_assets = db.all_(
         """SELECT kind, portfolio_tag FROM assets
            WHERE gallery_id=? AND portfolio=1 AND status='ready'
@@ -487,7 +473,7 @@ def gallery_detail(request: Request, gallery_id: int):
     ctx = _bench_context(g)
     ctx.update(
         {
-            "section_picks": section_picks,
+            "section_picks": proofing.section_picks(gallery_id),
             "public_readiness": public_readiness,
             "clients": clients,
             "projects": projects,

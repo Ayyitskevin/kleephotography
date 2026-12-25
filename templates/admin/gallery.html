@@ -473,6 +473,9 @@
     {% if not is_drop %}
     <details id="g-sections" class="gd-panel">
       <summary>Manage sections ({{ sections|length }})</summary>
+      {% if section_picks %}
+      <p class="muted">Progress follows the reviewer closest to finishing all sections. Other reviewers’ picks stay in Favorites.</p>
+      {% endif %}
       <ul class="sections">
         {% for s in sections %}
         {% set picks = section_picks.get(s.id, 0) %}

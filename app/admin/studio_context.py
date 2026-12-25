@@ -7,7 +7,7 @@ import json
 from fastapi import Request
 
 from .. import db, outreach
-from . import common
+from . import common, proofing
 from .lookups import PROJECT_STATUSES
 
 # A project sitting this many days in its current stage is flagged "stalled" on
@@ -267,48 +267,19 @@ def _ctx_upcoming() -> list:
 
 
 def _ctx_proofing() -> list:
-    """Proofing-waiting strip: galleries with proofing sections that haven't been
-    filled yet — threads with ships #24 (proofing) + #28 (proofing-prompt
-    email kind). Linked to projects so Kevin can find the inquiry context;
-    each chip links to the gallery admin where the "Proofing prompt" email
-    template is one click away. Rolled up to one row per project with N waiting
-    chapters + M picks remaining."""
-    proofing_waiting = db.all_(
-        """SELECT p.id AS project_id, p.title AS project_title,
+    """One link per waiting gallery, even if a project has multiple galleries."""
+    return db.all_(
+        proofing.GALLERY_PROGRESS
+        + """SELECT p.id AS project_id, p.title AS project_title,
                   c.name AS client_name, c.company,
                   g.id AS gallery_id, g.title AS gallery_title, g.slug AS gallery_slug,
-                  s.id AS section_id, s.name AS section_name, s.proof_target,
-                  (SELECT COUNT(DISTINCT f.asset_id) FROM favorites f
-                   JOIN assets a ON a.id=f.asset_id
-                   WHERE a.gallery_id=g.id AND a.section_id=s.id) AS picks
+                  pr.pending AS n_chapters, pr.remaining
            FROM projects p JOIN clients c ON c.id=p.client_id
            JOIN galleries g ON g.project_id=p.id
-           JOIN sections s ON s.gallery_id=g.id
-           WHERE p.status != 'archived' AND g.published=1
-             AND s.proof_target IS NOT NULL AND s.proof_target > 0
-           ORDER BY p.id, s.position"""
+           JOIN proofing pr ON pr.gallery_id=g.id
+           WHERE p.status != 'archived' AND g.published=1 AND pr.pending>0
+           ORDER BY p.id, g.id"""
     )
-    waiting: dict = {}
-    for r in proofing_waiting:
-        if r["picks"] >= r["proof_target"]:
-            continue  # section satisfied — skip
-        proj = waiting.setdefault(
-            r["project_id"],
-            {
-                "project_id": r["project_id"],
-                "project_title": r["project_title"],
-                "client_name": r["client_name"],
-                "company": r["company"],
-                "gallery_slug": r["gallery_slug"],
-                "gallery_id": r["gallery_id"],
-                "gallery_title": r["gallery_title"],
-                "n_chapters": 0,
-                "remaining": 0,
-            },
-        )
-        proj["n_chapters"] += 1
-        proj["remaining"] += r["proof_target"] - r["picks"]
-    return list(waiting.values())
 
 
 def _ctx_conflicts() -> list:
