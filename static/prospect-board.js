@@ -134,11 +134,16 @@
       clearMovingState();
       var alertHost = document.getElementById("prospect-board-alert");
       if (alertHost) alertHost.innerHTML = "";
-      var statusEl = target.querySelector("[data-swap-focus]");
-      if (statusEl && statusEl.focus) {
-        statusEl.focus({ preventScroll: false });
-      } else if (target.focus) {
-        target.focus({ preventScroll: false });
+      /* After an outerHTML swap, htmx 1.9 passes the detached old element as detail.target;
+         always re-query the live #prospect-board in the document before focusing. */
+      var liveBoard = document.getElementById("prospect-board");
+      if (liveBoard) {
+        var statusEl = liveBoard.querySelector("[data-swap-focus]");
+        if (statusEl && statusEl.focus) {
+          statusEl.focus({ preventScroll: false });
+        } else if (liveBoard.focus) {
+          liveBoard.focus({ preventScroll: false });
+        }
       }
     }
   });

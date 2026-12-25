@@ -208,10 +208,13 @@ test("409 refusal enables swap without reload and focuses alert with warn toast"
   assert.equal(h.alertHost.innerHTML, "");
 });
 
-test("successful board swap clears prior refusal banner and restores keyboard focus", () => {
+test("successful board swap clears prior refusal banner and focuses the LIVE board after outerHTML swap", () => {
   const h = harness();
+  const detachedOldBoard = new El("div", { id: "prospect-board" });
+  const detachedStatus = detachedOldBoard.append(new El("p", { "data-swap-focus": "" }));
   h.alertHost.innerHTML = "<div role='alert'>old</div>";
-  h.emit("htmx:afterSwap", { detail: { target: h.board } });
+  h.emit("htmx:afterSwap", { detail: { target: detachedOldBoard } });
   assert.equal(h.alertHost.innerHTML, "");
+  assert.equal(detachedStatus.focused, false);
   assert.equal(h.statusBanner.focused, true);
 });

@@ -151,6 +151,7 @@ def _seed_handoff(pid: int) -> int:
 def _side_table_snapshot() -> dict[str, list[dict]]:
     tables = (
         "prospect_contact_events",
+        "prospect_message_drafts",
         "prospect_handoffs",
         "prospect_outreach_preferences",
         "tasks",

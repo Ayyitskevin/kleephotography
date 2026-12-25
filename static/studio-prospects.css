@@ -141,6 +141,7 @@ body.sr .pb-toolbar .is-active { border-color: var(--sr-amber); color: var(--sr-
 .admin-shell .pb-status:focus { outline: 2px solid var(--sr-amber, var(--terra)); outline-offset: 2px; }
 
 .admin-shell .pb-rail {
+  position: relative;
   display: flex; align-items: flex-start; gap: 1rem;
   overflow-x: auto; padding-bottom: 1rem;
   max-width: 100%;

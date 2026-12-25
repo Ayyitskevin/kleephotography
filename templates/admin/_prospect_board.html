@@ -60,7 +60,7 @@
           </div>
 
           {% if c.open_step %}
-          <div class="pb-dots" aria-label="Journey: {{ col.label }}, step {{ c.open_step }} of 5">
+          <div class="pb-dots" role="img" aria-label="Journey: {{ col.label }}, step {{ c.open_step }} of 5">
             {% for idx in range(1, 6) %}
             <i class="pb-dot{% if idx < c.open_step %} is-done{% elif idx == c.open_step %} is-now{% endif %}" aria-hidden="true"></i>
             {% endfor %}
@@ -97,11 +97,11 @@
               {%- if c.latest_response_outcome == 'not_interested' -%}
                 Not interested{% if c.reply_age_days is not none %} · {{ 'today' if c.reply_age_days == 0 else (c.reply_age_days ~ 'd ago') }}{% endif %}
               {%- elif c.reply_age_days == 0 -%}
-                Reply today
+                Response today
               {%- elif c.reply_age_days is not none -%}
-                Reply {{ c.reply_age_days }}d ago
+                Response {{ c.reply_age_days }}d ago
               {%- else -%}
-                No reply recorded
+                No response recorded
               {%- endif -%}
             </span>
             <span class="pb-age-chip">

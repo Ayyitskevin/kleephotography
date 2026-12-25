@@ -46,8 +46,7 @@
 
     <div class="pb-group pb-hold-toggle">
       <a class="sr-btn sr-btn--ghost sr-btn--sm{% if show_held %} is-active{% endif %}"
-         href="/admin/studio/prospects/board?q={{ q|urlencode }}{% if specialty %}&amp;specialty={{ specialty }}{% endif %}{% if not show_held %}&amp;show_held=1{% endif %}"
-         aria-pressed="{{ 'true' if show_held else 'false' }}">
+         href="/admin/studio/prospects/board?q={{ q|urlencode }}{% if specialty %}&amp;specialty={{ specialty }}{% endif %}{% if not show_held %}&amp;show_held=1{% endif %}">
         <svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-clock"/></svg>
         {{ 'Hide held' if show_held else 'Show held' }} ({{ held_count }} on hold)
       </a>
