@@ -266,12 +266,23 @@
     var deckMq = window.matchMedia("(max-width: 860px)");
     if (deckCards.length) {
       var deckCur = 0;
+      var deckHintFor = function (card) {
+        if (!card) return "";
+        if (card.hasAttribute && card.hasAttribute("data-deck-readonly")) {
+          return "Swipe or skip to browse \u00b7 open Review to record work";
+        }
+        if (card.querySelector && card.querySelector("form.sr-deckcard-snooze")) {
+          return "Swipe \u2190 done \u00b7 swipe \u2192 snooze";
+        }
+        return "Swipe or skip to browse";
+      };
       var deckPaint = function () {
         deckCards.forEach(function (c, i) {
           c.classList.toggle("is-current", i === deckCur);
           if (i !== deckCur) { c.classList.remove("is-flying"); c.style.transform = ""; }
         });
         if (deckCount) deckCount.textContent = (deckCur + 1) + " of " + deckCards.length;
+        if (deckHint) deckHint.textContent = deckHintFor(deckCards[deckCur]);
       };
       var deckStep = function (dir) {
         deckCur = (deckCur + dir + deckCards.length) % deckCards.length;
@@ -342,15 +353,17 @@
         var dir = dx > 0 ? 1 : -1;
         d.card.classList.add("is-flying");
         d.card.style.transform = "translateX(" + dir * 130 + "%) rotate(" + dir * 9 + "deg)";
-        var form = d.card.querySelector("form.sr-deckcard-snooze");
+        var readonly = d.card.hasAttribute && d.card.hasAttribute("data-deck-readonly");
+        var form = readonly ? null : d.card.querySelector("form.sr-deckcard-snooze");
         window.setTimeout(function () {
           if (form) { if (form.requestSubmit) form.requestSubmit(); else form.submit(); }
           else {
-            /* nothing to snooze on this card — reset it so a one-card deck
-               springs back instead of staying flown-out blank, then advance */
+            /* nothing to snooze or complete on this card — reset it so a
+               one-card deck springs back instead of staying flown-out blank,
+               then browse without writing anything */
             d.card.classList.remove("is-flying");
             d.card.style.transform = "";
-            deckStep(1);
+            deckStep(dir < 0 ? 1 : -1);
           }
         }, 200);
       }, { passive: true });
