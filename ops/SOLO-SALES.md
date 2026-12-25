@@ -799,8 +799,9 @@ schedules the next one. A pending step that is due has no preselected answer.
   new step. The refusal keeps every entry, and saving again without a next step works.
 - A contact that closes the prospect cannot also schedule a next step.
 - The saved message names the lane the facts produced, which may differ from the drop.
-- If the pending step changed in another tab, nothing is saved. The form comes back with
-  the current step and asks again.
+- Keep it and Done, nothing next refuse a new next step instead of dropping it.
+- Finishing a step that changed in another tab saves nothing. The form comes back with the
+  current step and asks again. Keep it does not depend on the step, so it still saves.
 
 Quick actions can also set a next step when none is pending. Closing a prospect that
 still has one names it. "Review all due" counts what guided review will show, which

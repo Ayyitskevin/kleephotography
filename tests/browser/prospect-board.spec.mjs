@@ -87,7 +87,7 @@ test('outbound sales board: sequential 409 refusals, dismiss, move, focus, and p
   await log.getByLabel('Notes, if useful').fill('Asked for <prices>');
   await log.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(log.getByRole('alert')).toBeFocused();
-  await expect(log.getByRole('alert')).toContainText('Set the next step to none');
+  await expect(log.getByRole('alert')).toContainText('so a next step cannot be added');
   await expect(log.getByLabel('Notes, if useful')).toHaveValue('Asked for <prices>');
   await scan(page, info, 'board-log-refused');
 
@@ -100,4 +100,28 @@ test('outbound sales board: sequential 409 refusals, dismiss, move, focus, and p
   await expect(lane('contacted')).toBeVisible();
   await expect(page.locator('.pb-card').filter({ hasText: tag })).toContainText('Follow up ·');
   await scan(page, info, 'board-after-log');
+
+  // With a step pending, the next-step boxes are off until "Done, set the next one".
+  await page.getByLabel(`Quick actions for ${tag}`).click();
+  await page.getByRole('link', { name: 'Log contact', exact: true }).click();
+  await expect(log.getByLabel('Keep it')).toBeChecked();
+  await expect(log.getByLabel('Next step', { exact: true })).toBeDisabled();
+  await expect(log.getByLabel('When')).toHaveValue('');
+  await log.getByLabel('Done, set the next one below').check();
+  await expect(log.getByLabel('When')).not.toHaveValue('');
+  await log.getByLabel('Next step', { exact: true }).fill('Send the lunch quote');
+  await log.getByLabel('What happened').selectOption('they_emailed');
+  await log.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(status).toContainText('In conversation. Next: Send the lunch quote,');
+
+  // A no switches it back off, and the save goes through first time.
+  await page.getByLabel(`Quick actions for ${tag}`).click();
+  await page.getByRole('link', { name: 'Log contact', exact: true }).click();
+  await log.getByLabel('Done, set the next one below').check();
+  await log.getByLabel('What happened').selectOption('no_call');
+  await expect(log.getByLabel('Done, nothing next')).toBeChecked();
+  await expect(log.getByLabel('When')).toBeDisabled();
+  await log.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(status).toContainText('Closed / Not fit.');
+  await expect(lane('closed')).toBeVisible();
 });

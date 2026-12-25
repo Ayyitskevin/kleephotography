@@ -65,7 +65,8 @@ def _log_form(prospect_id: int, filters: dict, *, values=None, error="") -> dict
     card = queries.prospect_card_detail(prospect_id, today=today)
     if card is None:
         raise HTTPException(status_code=404, detail="Prospect not found")
-    plannable = not card["outreach"]["held"] and card["lane"] != "closed"
+    # A reply can reopen a "Not interested" prospect, so only a hold or Not a fit rules it out.
+    plannable = not card["outreach"]["held"] and card["qualification"] != "not_fit"
     # A due step is usually the one just done, so make that an explicit pick.
     pending = bool(card["task_id"])
     settled = pending and card["due_date"] > today
@@ -78,7 +79,7 @@ def _log_form(prospect_id: int, filters: dict, *, values=None, error="") -> dict
         "task_id": card["task_id"] or "",
         "version": card["task_version"] or "",
         "next_title": "Follow up",
-        "next_due": _next_step_dates()[3][1] if plannable else "",
+        "next_due": _next_step_dates()[3][1] if plannable and not pending else "",
     }
     if values is None:
         values = fresh
@@ -90,6 +91,9 @@ def _log_form(prospect_id: int, filters: dict, *, values=None, error="") -> dict
             "task_id": fresh["task_id"],
             "version": fresh["version"],
             "task_choice": "" if pending else "none",
+            "next_due": values["next_due"]
+            if values["task_choice"] in {"none", "done_next"}
+            else "",
         }
     dates = _next_step_dates() if plannable else []
     if values["next_due"] and values["next_due"] not in {day for _, day in dates}:
@@ -104,6 +108,7 @@ def _log_form(prospect_id: int, filters: dict, *, values=None, error="") -> dict
         "pending": bool(values["task_id"]),
         "today": today,
         "filters": filters,
+        "usual_due": _next_step_dates()[3][1],
         "cancel_url": prospect_context.board_url(**filters),
     }
 

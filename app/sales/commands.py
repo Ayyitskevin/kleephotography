@@ -282,6 +282,11 @@ def log_board_contact(
     if completes:
         linked_task = rules.positive_id(task_id, "action identity")
         parsed_version, _, _ = rules.task_change_values("complete", version, choice["label"], "")
+    if task_choice in {"keep", "done"} and next_due.strip():
+        # Never report success while dropping a step someone typed.
+        raise rules.ActivityError(
+            "To add a new next step, choose “Done, set the next one”. Otherwise set When to “No next step”."
+        )
     title = due = ""
     if task_choice in {"none", "done_next"} and next_due.strip():
         title = rules.clean_text(next_title, "a next step", 200, required=True)
@@ -345,7 +350,12 @@ def log_board_contact(
                 raise rules.ActivityError("The next step cannot be in the past.")
             if lane == "closed":
                 raise rules.ActivityError(
-                    "This leaves the prospect closed, so a next step cannot be added. Set the next step to none and save again.",
+                    "This leaves the prospect closed, so a next step cannot be added. "
+                    + (
+                        "Choose “Done, nothing next” or “Keep it”, and set When to “No next step”."
+                        if completes
+                        else "Set When to “No next step” and save again."
+                    ),
                     409,
                 )
             insert_followup(

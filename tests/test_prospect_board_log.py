@@ -166,6 +166,45 @@ def test_step_finished_in_another_tab_refuses_and_keeps_every_entry(admin):  # n
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("choice", ["keep", "done"])
+def test_a_typed_next_step_is_never_dropped_behind_a_success_message(admin, choice):  # noqa: F811
+    pid = _seed_prospect("Lunch Quote Bistro", qualification="potential_fit")
+    tid = _seed_task(pid, title="Follow up", due_date="2026-12-29")
+    form = admin.get(f"{PROSPECTS}/{pid}/board-log", headers=HTMX).text
+    assert re.search(r'value="keep"[^>]*checked', form)
+    assert "selected" not in form.split("data-pb-log-due", 1)[1]
+    entry = _entry(
+        happened="they_emailed",
+        task_choice=choice,
+        task_id=str(tid),
+        version="1",
+        next_title="Send the lunch quote",
+    )
+    r = _save(admin, pid, entry)
+    assert r.status_code == 400 and "Done, set the next one" in r.text
+    assert "Send the lunch quote" in r.text and not _events(pid)
+
+
+@pytest.mark.integration
+def test_done_nothing_next_never_comes_back_as_a_new_step(admin):  # noqa: F811
+    pid = _seed_prospect("Nothing Next Bistro", qualification="potential_fit")
+    tid = _seed_task(pid, due_date=TODAY)
+    commands.change_followup(pid, tid, action="complete", version="1", note="Done elsewhere")
+    r = _save(admin, pid, _entry(task_choice="done", task_id=str(tid), version="1", next_due=""))
+    assert r.status_code == 409
+    assert "selected" not in r.text.split("data-pb-log-due", 1)[1]
+
+
+@pytest.mark.integration
+def test_a_reply_that_reopens_a_no_can_plan_the_next_step(admin):  # noqa: F811
+    pid = _seed_prospect("Changed Mind Bistro", qualification="potential_fit")
+    _seed_contact(pid, direction="in", outcome="not_interested", occurred_on="2026-12-20")
+    assert "next_due" in admin.get(f"{PROSPECTS}/{pid}/board-log", headers=HTMX).text
+    r = _save(admin, pid, _entry(happened="they_called"))
+    assert r.status_code == 200 and "now under In conversation. Next: Follow up" in r.text
+
+
+@pytest.mark.integration
 def test_step_added_in_another_tab_is_shown_and_asked_about(admin):  # noqa: F811
     pid = _seed_prospect("New Step Bistro", qualification="potential_fit")
     entry = _entry()
@@ -194,7 +233,7 @@ def test_hold_added_while_the_form_is_open_never_costs_the_contact(admin):  # no
 def test_a_no_closes_without_a_next_step_and_names_the_one_left_open(admin):  # noqa: F811
     pid = _seed_prospect("No Thanks Bistro", qualification="potential_fit")
     r = _save(admin, pid, _entry(happened="no_email"))
-    assert r.status_code == 409 and "Set the next step to none" in r.text and not _events(pid)
+    assert r.status_code == 409 and "Set When to “No next step”" in r.text and not _events(pid)
     tid = _seed_task(pid, title="Send samples")
     entry = _entry(
         happened="no_email", task_choice="keep", task_id=str(tid), version="1", next_due=""

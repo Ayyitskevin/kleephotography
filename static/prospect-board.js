@@ -161,6 +161,8 @@
     if (!dialog || !dialog.showModal) return;
     dialog.removeAttribute("open");
     dialog.showModal();
+    var form = dialog.querySelector("form");
+    if (form) syncNextStep(form, false);
     var focus = dialog.querySelector("[data-pb-log-error]") || dialog.querySelector("[data-pb-log-focus]");
     if (focus) focus.focus();
   }
@@ -173,14 +175,37 @@
     host.innerHTML = "";
   }
 
-  /* "They said no" closes the prospect, so a suggested next step would be refused. */
+  /* The next-step boxes belong to "Done, set the next one" when a step is pending.
+     Off otherwise, so nothing typed there can be mistaken for saved. */
+  function syncNextStep(form, chosen) {
+    var picked = form.querySelector("[name=task_choice]:checked");
+    var single = form.querySelector("[name=task_choice][type=hidden]");
+    var due = form.querySelector("[data-pb-log-due]");
+    if (!due) return;
+    var on = !!single || (!!picked && picked.value === "done_next");
+    form.querySelectorAll("[data-pb-log-next] input, [data-pb-log-next] select").forEach(function (field) {
+      field.disabled = !on;
+    });
+    if (!on) due.value = "";
+    else if (chosen && !due.value) due.value = due.getAttribute("data-pb-log-due");
+  }
+
   document.addEventListener("change", function (ev) {
-    var select = ev.target;
-    if (!select || !select.matches || !select.matches("[data-pb-log-happened]")) return;
-    var option = select.options[select.selectedIndex];
-    if (!option || !option.closest("[data-pb-log-no]")) return;
-    var due = select.form.querySelector("[data-pb-log-due]");
-    if (due) due.value = "";
+    var field = ev.target;
+    if (!field || !field.matches) return;
+    if (field.matches("[data-pb-log] [name=task_choice]")) {
+      syncNextStep(field.form, true);
+    } else if (field.matches("[data-pb-log-happened]")) {
+      /* "They said no" closes the prospect, so a next step would be refused. */
+      var option = field.options[field.selectedIndex];
+      if (!option || !option.closest("[data-pb-log-no]")) return;
+      var done = field.form.querySelector("[name=task_choice][value=done]");
+      var next = field.form.querySelector("[name=task_choice][value=done_next]");
+      if (next && next.checked && done) done.checked = true;
+      var due = field.form.querySelector("[data-pb-log-due]");
+      if (due) due.value = "";
+      syncNextStep(field.form, false);
+    }
   });
 
   var filters = document.querySelector("[data-pb-filters]");

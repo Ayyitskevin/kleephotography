@@ -59,7 +59,7 @@
       <label class="pb-log-field"><span>Next step</span>
         <input name="next_title" value="{{ v.next_title }}" maxlength="200"></label>
       <label class="pb-log-field"><span>When</span>
-        <select name="next_due" data-pb-log-due>
+        <select name="next_due" data-pb-log-due="{{ board_log.usual_due }}">
           <option value="">No next step</option>
           {% for label, day in board_log.dates %}
           <option value="{{ day }}"{% if v.next_due == day %} selected{% endif %}>{{ label }}</option>
