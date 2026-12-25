@@ -1,0 +1,72 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Outbound sales board · Mise{% endblock %}
+{% block admin_head %}
+<link rel="stylesheet" href="/static/studio-prospects.css?v={{ static_rev }}">
+<script src="/static/prospect-focus.js?v={{ static_rev }}" defer></script>
+<script src="/static/prospect-board.js?v={{ static_rev }}" defer></script>
+{% endblock %}
+{% block topbar %}
+<header class="admin-topbar pgtop">
+  <div class="pgtop-lead">
+    <h1>Outbound sales</h1>
+    <p class="pgtop-sub">Research, contact, and convert outbound prospects into photography opportunities · <time datetime="{{ today }}">{{ today }}</time></p>
+  </div>
+  <div class="pgtop-actions">
+    <a class="pgtop-link" href="/admin/inbox">Inbound inquiries</a>
+    <a class="pgtop-link" href="/admin/studio/clients">Clients</a>
+    <a class="pgtop-link" href="/admin/studio">Studio pipeline</a>
+    <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/review-work?review=due&amp;q={{ q|urlencode }}">Review due ({{ due_count }})</a>
+    <a class="sr-btn sr-btn--sm" href="/admin/studio/prospects/new"><svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-plus"/></svg> Add prospect</a>
+  </div>
+</header>
+{% endblock %}
+{% block admin_body %}
+<main class="admin-main sr-prospects pb-page">
+  <div class="pb-toolbar" role="region" aria-label="Sales board controls">
+    <nav class="pb-group pb-views" aria-label="Prospect views">
+      <a class="sr-btn sr-btn--ghost sr-btn--sm is-active" href="/admin/studio/prospects/board?q={{ q|urlencode }}{% if specialty %}&amp;specialty={{ specialty }}{% endif %}{% if show_held %}&amp;show_held=1{% endif %}" aria-current="page"><svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-grid"/></svg> Board</a>
+      <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects?q={{ q|urlencode }}">List</a>
+      <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/follow-ups?q={{ q|urlencode }}">Daily follow-ups</a>
+    </nav>
+
+    <nav class="pb-group pb-specs" aria-label="Filter by specialty">
+      <a class="sr-btn sr-btn--ghost sr-btn--sm{% if not specialty %} is-active{% endif %}" href="/admin/studio/prospects/board?q={{ q|urlencode }}{% if show_held %}&amp;show_held=1{% endif %}"{% if not specialty %} aria-current="true"{% endif %}>All specialties</a>
+      {% for key, spec in specialties.items() %}
+      <a class="sr-btn sr-btn--ghost sr-btn--sm{% if specialty == key %} is-active{% endif %}" href="/admin/studio/prospects/board?q={{ q|urlencode }}&amp;specialty={{ key }}{% if show_held %}&amp;show_held=1{% endif %}"{% if specialty == key %} aria-current="true"{% endif %}>{{ spec.name }}</a>
+      {% endfor %}
+    </nav>
+
+    <form method="get" class="inline-form pb-search" action="/admin/studio/prospects/board" role="search">
+      {% if specialty %}<input type="hidden" name="specialty" value="{{ specialty }}">{% endif %}
+      {% if show_held %}<input type="hidden" name="show_held" value="1">{% endif %}
+      <label for="pb-search-input">Find a prospect</label>
+      <input id="pb-search-input" type="search" name="q" value="{{ q }}" maxlength="200" placeholder="Business, contact, email or phone">
+      <button type="submit" class="sr-btn sr-btn--sm"><svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-search"/></svg> Search</button>
+    </form>
+
+    <div class="pb-group pb-hold-toggle">
+      <a class="sr-btn sr-btn--ghost sr-btn--sm{% if show_held %} is-active{% endif %}"
+         href="/admin/studio/prospects/board?q={{ q|urlencode }}{% if specialty %}&amp;specialty={{ specialty }}{% endif %}{% if not show_held %}&amp;show_held=1{% endif %}">
+        <svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-clock"/></svg>
+        {{ 'Hide held' if show_held else 'Show held' }} ({{ held_count }} on hold)
+      </a>
+    </div>
+  </div>
+
+  <div class="pb-summary" aria-label="Board summary">
+    <p class="pb-counts">
+      <strong>{{ total_matching }}</strong> matching prospect{{ 's' if total_matching != 1 }}
+      · <strong>{{ due_count }}</strong> due/overdue
+      · <strong>{{ unplanned_count }}</strong> need next step
+      · <strong>{{ held_count }}</strong> on hold
+    </p>
+    <p class="muted pb-honesty">Contact is recorded manually. Nothing is sent from this board, and drag moves only update qualification — outreach, replies, holds, and handoffs stay backed by real records.</p>
+  </div>
+
+  <div id="prospect-board-alert" class="pb-alert-host" aria-live="assertive">
+    {% if board_alert %}{% include "admin/_prospect_board_alert.html" %}{% endif %}
+  </div>
+
+  {% include "admin/_prospect_board.html" %}
+</main>
+{% endblock %}

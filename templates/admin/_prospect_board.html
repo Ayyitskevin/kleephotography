@@ -1,0 +1,155 @@
+{# Swappable Outbound Sales Kanban Board fragment (#prospect-board).
+   Swapped whole via HTMX after an allowed qualification move so counts and share
+   bars stay server-true. Fact-gated drops (Outreach sent, In conversation, Handed off,
+   On hold) return HTTP 409 with an inline alert pointing to the real reviewed form. #}
+<div class="pb-board" id="prospect-board" tabindex="-1"
+     data-prospect-board="/admin/studio/prospects/{pid}/board-move"
+     data-board-q="{{ q }}"
+     data-board-specialty="{{ specialty }}"
+     data-board-show-held="{{ '1' if show_held else '' }}">
+  {% if board_status %}
+  <p class="pb-status" role="status" tabindex="-1" data-swap-focus>
+    <svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-check"/></svg>
+    {{ board_status }}
+  </p>
+  {% endif %}
+
+  <div class="pb-rail" role="region" aria-label="Outbound sales board" tabindex="0">
+    {% for col in columns %}
+    <section class="pb-col{% if not col.open %} pb-col--rail{% endif %}" data-lane="{{ col.key }}" aria-labelledby="pb-col-h-{{ col.key }}">
+      <header class="pb-col-head">
+        <div class="pb-col-title">
+          <span class="pb-col-dot" style="background: var({{ col.dot_token }}, currentColor);" aria-hidden="true"></span>
+          <h2 id="pb-col-h-{{ col.key }}" class="pb-col-name">{{ col.label }}</h2>
+          <span class="pb-col-count" aria-label="{{ col.count }} prospect{{ 's' if col.count != 1 }}">{{ col.count }}</span>
+        </div>
+        {% if col.open %}
+        <div class="pb-col-meta">
+          <span class="pb-col-val" title="Prospects do not store estimated revenue yet">— <span class="sr-followup-sr-only">Value unknown</span></span>
+          <span class="pb-col-val-note">Value unknown</span>
+        </div>
+        {% if share_max %}
+        <div class="pb-col-share" aria-hidden="true"><i style="width: {{ col.share_pct }}%;"></i></div>
+        {% endif %}
+        {% else %}
+        <div class="pb-col-meta">
+          <span class="pb-col-val-note">{{ 'Paused / stopped' if col.key == 'on_hold' else 'Excluded from active share' }}</span>
+        </div>
+        {% endif %}
+      </header>
+
+      <div class="pb-col-body" data-lane="{{ col.key }}">
+        {% for c in col.cards %}
+        <article class="pb-card is-att-{{ c.attention.tone }}"
+                 draggable="true"
+                 data-pb-card
+                 data-pid="{{ c.id }}"
+                 data-lane="{{ c.lane }}"
+                 data-qualification="{{ c.qualification }}"
+                 data-goto="/admin/studio/prospects/{{ c.id }}{{ board_query }}">
+          <div class="pb-card-top">
+            <h3 class="pb-card-biz">
+              <a href="/admin/studio/prospects/{{ c.id }}{{ board_query }}">{{ c.business }}</a>
+            </h3>
+            <span class="pb-card-val" title="No estimated value recorded">—<span class="sr-followup-sr-only"> No estimated value recorded</span></span>
+          </div>
+
+          <div class="pb-card-sub">
+            <span class="pb-card-contact">{{ c.contact_name or 'No contact name' }}</span>
+            <span class="pb-spec-tag{% if c.specialty %} is-spec-{{ c.specialty }}{% endif %}">{{ c.specialty_name }}</span>
+          </div>
+
+          {% if c.open_step %}
+          <div class="pb-dots" role="img" aria-label="Journey: {{ col.label }}, step {{ c.open_step }} of 5">
+            {% for idx in range(1, 6) %}
+            <i class="pb-dot{% if idx < c.open_step %} is-done{% elif idx == c.open_step %} is-now{% endif %}" aria-hidden="true"></i>
+            {% endfor %}
+          </div>
+          {% else %}
+          <p class="pb-rail-note">{{ 'Held out of active outreach' if col.key == 'on_hold' else 'Not pursuing' }}</p>
+          {% endif %}
+
+          <p class="pb-att is-tone-{{ c.attention.tone }}">
+            <svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#{{ c.attention.icon }}"/></svg>
+            <span>{{ c.attention.text }}</span>
+          </p>
+
+          <div class="pb-card-badges">
+            {% if c.due_state == 'overdue' %}
+            <span class="sr-badge is-danger"><svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-warning"/></svg> Overdue · <time datetime="{{ c.due_date }}">{{ c.due_date }}</time></span>
+            {% elif c.due_state == 'today' %}
+            <span class="sr-badge is-signal"><svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-calendar"/></svg> Due today · <time datetime="{{ c.due_date }}">{{ c.due_date }}</time></span>
+            {% elif c.due_state == 'upcoming' %}
+            <span class="sr-badge"><svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-calendar"/></svg> Upcoming · <time datetime="{{ c.due_date }}">{{ c.due_date }}</time></span>
+            {% elif c.due_state == 'linked' %}
+            <span class="sr-badge"><svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-check"/></svg> Linked to project</span>
+            {% elif c.due_state == 'closed' %}
+            <span class="sr-badge"><svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-circle"/></svg> Closed</span>
+            {% elif c.due_state == 'held' %}
+            <span class="sr-badge is-warn"><svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-clock"/></svg> On hold</span>
+            {% else %}
+            <span class="sr-badge is-warn"><svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-plus"/></svg> Needs next step</span>
+            {% endif %}
+          </div>
+
+          <div class="pb-card-ages">
+            <span class="pb-age-chip">
+              {%- if c.latest_response_outcome == 'not_interested' -%}
+                Not interested{% if c.reply_age_days is not none %} · {{ 'today' if c.reply_age_days == 0 else (c.reply_age_days ~ 'd ago') }}{% endif %}
+              {%- elif c.reply_age_days == 0 -%}
+                Response today
+              {%- elif c.reply_age_days is not none -%}
+                Response {{ c.reply_age_days }}d ago
+              {%- else -%}
+                No response recorded
+              {%- endif -%}
+            </span>
+            <span class="pb-age-chip">
+              {%- if c.attempt_age_days == 0 -%}
+                Attempt today
+              {%- elif c.attempt_age_days is not none -%}
+                Attempt {{ c.attempt_age_days }}d ago
+              {%- else -%}
+                No attempt recorded
+              {%- endif -%}
+            </span>
+          </div>
+
+          {% if c.outreach.held %}
+          <p class="pb-outreach-note is-warn">
+            <svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-x"/></svg>
+            {{ c.outreach.label }}
+          </p>
+          {% elif c.outreach.blocked %}
+          <p class="pb-outreach-note">Excluded: {{ c.outreach.blocked|join(', ') }}</p>
+          {% endif %}
+          {% if c.outreach.preferred_channel and not c.outreach.held %}
+          <p class="pb-outreach-note">Preferred: {{ c.outreach.preferred_channel }}</p>
+          {% endif %}
+
+          <details class="pb-peek" data-goto-ignore
+                   hx-get="/admin/studio/prospects/{{ c.id }}/peek{{ board_query }}"
+                   hx-trigger="toggle once"
+                   hx-target="find .pb-peek-body">
+            <summary aria-label="Quick actions for {{ c.business }}">
+              <span>Quick actions</span>
+              <svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-arrow-d"/></svg>
+            </summary>
+            <div class="pb-peek-body"><p class="muted">Loading actions…</p></div>
+          </details>
+        </article>
+        {% else %}
+        <div class="pb-empty">
+          <p><strong>No matching prospects in {{ col.label }}.</strong></p>
+          <p class="muted">{{ col.empty_hint }}</p>
+        </div>
+        {% endfor %}
+
+        {% if col.truncated %}
+        <p class="pb-truncated muted">Showing first {{ col.cards|length }} of {{ col.count }}. Narrow with search or open <a href="/admin/studio/prospects?q={{ q|urlencode }}">List view</a>.</p>
+        {% endif %}
+      </div>
+    </section>
+    {% endfor %}
+  </div>
+</div>
