@@ -205,23 +205,26 @@ def _fav_span(asset_id: int, *, circled: bool, count: int | None = None) -> str:
     )
 
 
-def _takes_oob(visitor_id: int, toggled_id: int, gallery_id: int) -> str:
-    """OOB fragments after a fav/unfav: every circled take's number (pick order
-    shifts when a take is uncircled) + the sticky export rail's count. Ships
-    alongside the toggled tile's own span; ids missing from the page (drop
-    galleries, older markup) are ignored by htmx."""
+def _takes_oob(visitor_id: int, gallery_id: int, renumber_from: int | None = None) -> str:
+    """OOB fragments after a fav/unfav.
+
+    Adding a take appends it, so earlier numbers stay put and only the export
+    rail updates. Removing a take shifts every later number, and only those
+    tiles are rewritten. The toggled tile itself is the primary fragment.
+    """
     rows = db.all_(
         "SELECT asset_id FROM favorites WHERE visitor_id=? ORDER BY created_at, rowid",
         (visitor_id,),
     )
     out = []
-    for i, r in enumerate(rows):
-        if r["asset_id"] == toggled_id:
-            continue  # the toggled tile gets its span as the primary fragment
-        out.append(
-            f'<span id="take-{r["asset_id"]}" hx-swap-oob="outerHTML" '
-            f'class="fav-btn faved sr-take is-circled">{i + 1}</span>'
-        )
+    if renumber_from is not None:
+        for i, r in enumerate(rows):
+            if i < renumber_from:
+                continue
+            out.append(
+                f'<span id="take-{r["asset_id"]}" hx-swap-oob="outerHTML" '
+                f'class="fav-btn faved sr-take is-circled">{i + 1}</span>'
+            )
     n = len(rows)
     label = f"{n} take{'s' if n != 1 else ''} circled" if n else "no takes circled yet"
     out.append(f'<span id="sr-export-count" hx-swap-oob="innerHTML">{label}</span>')
@@ -430,10 +433,17 @@ def toggle_fav(request: Request, slug: str, asset_id: int):
         "SELECT 1 AS x FROM favorites WHERE visitor_id=? AND asset_id=?", (visitor["id"], asset_id)
     )
     if existing:
+        prior = db.all_(
+            "SELECT asset_id FROM favorites WHERE visitor_id=? ORDER BY created_at, rowid",
+            (visitor["id"],),
+        )
+        removed_at = next(i for i, r in enumerate(prior) if r["asset_id"] == asset_id)
         db.run("DELETE FROM favorites WHERE visitor_id=? AND asset_id=?", (visitor["id"], asset_id))
         oob = _progress_oob(g, a["section_id"], visitor["id"])
         return Response(
-            _fav_span(asset_id, circled=False) + _takes_oob(visitor["id"], asset_id, g["id"]) + oob
+            _fav_span(asset_id, circled=False)
+            + _takes_oob(visitor["id"], g["id"], renumber_from=removed_at)
+            + oob
         )
     # Proofing cap: refuse the fav if the visitor already hit the section's target.
     if a["proof_target"]:
@@ -455,9 +465,7 @@ def toggle_fav(request: Request, slug: str, asset_id: int):
     n = db.one("SELECT COUNT(*) AS n FROM favorites WHERE visitor_id=?", (visitor["id"],))["n"]
     oob = _progress_oob(g, a["section_id"], visitor["id"])
     return Response(
-        _fav_span(asset_id, circled=True, count=n)
-        + _takes_oob(visitor["id"], asset_id, g["id"])
-        + oob
+        _fav_span(asset_id, circled=True, count=n) + _takes_oob(visitor["id"], g["id"]) + oob
     )
 
 
