@@ -275,6 +275,9 @@ def test_works_without_script_and_opening_the_form_writes_nothing(admin):  # noq
     page = admin.get(f"{PROSPECTS}/{pid}/board-log?q=Plain")
     assert page.status_code == 200
     assert "Outbound sales" in page.text and "What happened with Plain Bistro?" in page.text
+    assert f'href="{BOARD}?q=Plain" data-pb-log-cancel' in page.text
+    board = admin.get(f"{BOARD}?q=Plain").text
+    assert f'<noscript><a href="{PROSPECTS}/{pid}/board-log?board=1&amp;q=Plain">' in board
     moved = admin.post(f"{PROSPECTS}/{pid}/board-move", data={"to": "contacted"})
     assert moved.status_code == 409 and "What happened with Plain Bistro?" in moved.text
     assert _side_table_snapshot() == before

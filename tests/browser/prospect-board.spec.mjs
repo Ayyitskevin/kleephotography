@@ -83,7 +83,7 @@ test('outbound sales board: sequential 409 refusals, dismiss, move, focus, and p
   await page.getByRole('link', { name: 'Log contact', exact: true }).click();
   await log.getByLabel('What happened').selectOption('no_email');
   await expect(log.getByLabel('When')).toHaveValue('');
-  await log.getByLabel('When').selectOption({ index: 3 });
+  await log.getByLabel('When').selectOption({ index: 4 });
   await log.getByLabel('Notes, if useful').fill('Asked for <prices>');
   await log.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(log.getByRole('alert')).toBeFocused();

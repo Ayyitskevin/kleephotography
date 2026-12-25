@@ -48,7 +48,13 @@ def _next_step_dates() -> list[tuple[str, str]]:
     today = studio_mod._today()
     return [
         (f"{label} · {rules.short_date(day)}", day)
-        for label, days in (("Tomorrow", 1), ("In 3 days", 3), ("In 1 week", 7), ("In 2 weeks", 14))
+        for label, days in (
+            ("Today", 0),
+            ("Tomorrow", 1),
+            ("In 3 days", 3),
+            ("In 1 week", 7),
+            ("In 2 weeks", 14),
+        )
         for day in [(today + dt.timedelta(days=days)).isoformat()]
     ]
 
@@ -72,7 +78,7 @@ def _log_form(prospect_id: int, filters: dict, *, values=None, error="") -> dict
         "task_id": card["task_id"] or "",
         "version": card["task_version"] or "",
         "next_title": "Follow up",
-        "next_due": _next_step_dates()[2][1] if plannable else "",
+        "next_due": _next_step_dates()[3][1] if plannable else "",
     }
     if values is None:
         values = fresh
@@ -98,6 +104,7 @@ def _log_form(prospect_id: int, filters: dict, *, values=None, error="") -> dict
         "pending": bool(values["task_id"]),
         "today": today,
         "filters": filters,
+        "cancel_url": prospect_context.board_url(**filters),
     }
 
 

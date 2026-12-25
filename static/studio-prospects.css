@@ -102,6 +102,8 @@ html { scroll-padding-top: var(--prospect-focus-top, 1rem); scroll-padding-botto
    Dual-stack safe: every surface and ink uses Screening Room tokens with
    kill-switch fallbacks (MISE_SCREENING_ROOM=false). Zero raw hex values. */
 .admin-shell .pb-page { max-width: none; }
+/* Icon size normally comes from .sr, which the kill switch removes. */
+.admin-shell .pb-page .sr-icon { width: 1.15em; height: 1.15em; flex: 0 0 auto; fill: none; stroke: currentColor; }
 .admin-shell .pb-toolbar {
   display: flex; flex-wrap: wrap; align-items: center; gap: .65rem 1rem;
   margin-bottom: 1rem; padding-bottom: 1rem;

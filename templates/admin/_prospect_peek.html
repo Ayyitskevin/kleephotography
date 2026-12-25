@@ -84,7 +84,6 @@
            value="{{ {'research': 'Research this business', 'ready': 'Send the first pitch', 'engaged': 'Reply and suggest a time'}.get(card.lane, 'Follow up') }}">
     <div class="pb-peek-move-row">
       <select name="due_date" aria-label="When">
-        <option value="{{ today }}">Today</option>
         {% for label, day in next_dates %}
         <option value="{{ day }}">{{ label }}</option>
         {% endfor %}
