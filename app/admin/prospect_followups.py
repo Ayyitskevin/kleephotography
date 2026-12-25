@@ -114,8 +114,8 @@ def _error(request, prospect_id, values, kind, error):
     )
 
 
-def _queue_rows(filter, q, *, connection=None):
-    today = studio_mod._today().isoformat()
+def _queue_rows(filter, q, *, connection=None, today=None):
+    today = studio_mod._today().isoformat() if today is None else today
     predicates = {
         "due": "t.id IS NOT NULL AND t.due_date <= ?",
         "upcoming": "t.id IS NOT NULL AND t.due_date > ?",
