@@ -1,0 +1,35 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Record check · Mise{% endblock %}
+{% block topbar %}
+<header class="admin-topbar pgtop">
+  <div class="pgtop-lead">
+    <h1>Record check</h1>
+    <p class="pgtop-sub">Relationships that need a look. Nothing here is changed automatically.</p>
+  </div>
+</header>
+{% endblock %}
+{% block admin_body %}
+<main class="admin-main">
+  <p>{{ total }} item{{ "s" if total != 1 }} to review{% if total > page %}. Showing {{ offset + 1 }}–{{ offset + rows|length }}{% endif %}.</p>
+  {% if capped %}<p class="muted">This page stops after the first matches in each check. Narrow the studio before treating the list as complete.</p>{% endif %}
+  {% if rows %}
+  <table class="report-table">
+    <thead><tr><th>Check</th><th>What differs</th><th></th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td>{{ row.reason }}</td>
+        <td>{{ row.detail }}</td>
+        <td><a href="{{ row.href }}">{{ row.label }}</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if next_offset is not none %}
+  <p><a href="/admin/integrity?offset={{ next_offset }}">Older items</a></p>
+  {% endif %}
+  {% else %}
+  <p>No disagreements in these checks.</p>
+  {% endif %}
+</main>
+{% endblock %}
