@@ -2370,8 +2370,8 @@ def test_dashboard_proofing_status(admin):
         start = page.rindex(f"/admin/galleries/{gid}")
         return page[start : page.index("</a>", start)]
 
-    # no proofing sections at all → nothing pending → Delivered
-    assert ">Delivered<" in card()
+    # published with no frames is not a delivery
+    assert ">Published<" in card()
 
     # add a targeted section with assets but no picks → Proofing
     sid = db.run(

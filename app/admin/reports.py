@@ -54,9 +54,9 @@ def _trend(cur: int, prior: int) -> dict:
 
 @router.get("", response_class=HTMLResponse)
 def reports(request: Request, period: str = Query("ytd", alias="range")):
-    """Read-only business analytics — the HoneyBook 'Reports' tab. Cash from
-    the payments (Stripe webhook) table is the truth for collected revenue;
-    invoices give booked value and AR; inquiries give leads/conversion.
+    """Read-only business analytics. Invoice payments are collected cash on this
+    page; issued invoices are not bookings. Confirmed scheduling rows are counted
+    separately. Inquiries give leads.
     The range pill (month/quarter/YTD/last-year — shared with the Income page)
     scopes the headline numbers; the funnel, top clients and engagement panels
     stay all-time pipeline snapshots. No writes, so nothing narrates to the
@@ -71,12 +71,17 @@ def reports(request: Request, period: str = Query("ytd", alias="range")):
         (r_start, r_end),
     )
     outstanding = common.open_invoice_balance()
-    booked = db.one(
+    issued = db.one(
         """SELECT COUNT(*) AS n, COALESCE(SUM(total_cents), 0) AS cents
            FROM invoices
            WHERE status != 'draft' AND created_at >= ? AND created_at < ?""",
         (r_start, r_end),
     )
+    bookings = db.one(
+        """SELECT COUNT(*) AS n FROM bookings
+           WHERE status='confirmed' AND created_at >= ? AND created_at < ?""",
+        (r_start, r_end),
+    )["n"]
     leads_range = db.one(
         """SELECT COUNT(*) AS n FROM inquiries
            WHERE created_at >= ? AND created_at < ?
@@ -91,19 +96,24 @@ def reports(request: Request, period: str = Query("ytd", alias="range")):
         "WHERE created_at >= ? AND created_at < ?",
         (p_start, p_end),
     )["cents"]
-    prior_booked = db.one(
+    prior_issued = db.one(
         "SELECT COUNT(*) AS n, COALESCE(SUM(total_cents),0) AS cents FROM invoices "
         "WHERE status != 'draft' AND created_at >= ? AND created_at < ?",
         (p_start, p_end),
     )
+    prior_bookings = db.one(
+        """SELECT COUNT(*) AS n FROM bookings
+           WHERE status='confirmed' AND created_at >= ? AND created_at < ?""",
+        (p_start, p_end),
+    )["n"]
     prior_leads = db.one(
         "SELECT COUNT(*) AS n FROM inquiries WHERE created_at >= ? "
         "AND created_at < ? AND dismissed_at IS NULL",
         (p_start, p_end),
     )["n"]
 
-    avg_val = round(booked["cents"] / booked["n"]) if booked["n"] else 0
-    prior_avg = round(prior_booked["cents"] / prior_booked["n"]) if prior_booked["n"] else 0
+    avg_val = round(issued["cents"] / issued["n"]) if issued["n"] else 0
+    prior_avg = round(prior_issued["cents"] / prior_issued["n"]) if prior_issued["n"] else 0
     kpis = [
         {
             "label": "Revenue",
@@ -111,11 +121,11 @@ def reports(request: Request, period: str = Query("ytd", alias="range")):
             "trend": _trend(collected["cents"], prior_collected),
         },
         {
-            "label": "Bookings",
-            "value": str(booked["n"]),
-            "trend": _trend(booked["n"], prior_booked["n"]),
+            "label": "Confirmed bookings",
+            "value": str(bookings),
+            "trend": _trend(bookings, prior_bookings),
         },
-        {"label": "Avg value", "value": _usd0(avg_val), "trend": _trend(avg_val, prior_avg)},
+        {"label": "Avg invoice", "value": _usd0(avg_val), "trend": _trend(avg_val, prior_avg)},
         {
             "label": "New leads",
             "value": str(leads_range),
@@ -153,10 +163,9 @@ def reports(request: Request, period: str = Query("ytd", alias="range")):
     def _cur(s, k):
         return pstat[s][k] if s in pstat else 0
 
-    # Funnel over the active sales stages (archived is terminal/lost, excluded).
-    # Stage advances are forward-only (see studio/docs/pay), so a project's
-    # current stage implies it passed through every earlier stage. That lets us
-    # treat "currently at or beyond stage i" as a proxy for "reached stage i".
+    # Current stage snapshot. Later stages are also counted in earlier bars
+    # because moves are forward-only. That is not evidence someone passed
+    # through each stage, and archived is not treated as lost.
     funnel_stages = [s for s in PROJECT_STATUSES if s != "archived"]
     total_active = sum(_cur(s, "n") for s in funnel_stages)
     funnel = []
@@ -249,7 +258,7 @@ def reports(request: Request, period: str = Query("ytd", alias="range")):
             "ranges": ranges,
             "collected": collected,
             "outstanding": outstanding,
-            "booked": booked,
+            "issued": issued,
             "leads_range": leads_range,
             "kpis": kpis,
             "chart": chart,

@@ -29,6 +29,7 @@
     </div>
     {% endfor %}
   </section>
+  <p class="muted">Confirmed bookings are scheduling rows recorded in this range. Pending checkout holds and cancelled rows are excluded. Issued invoices are counted in the average, not as bookings.</p>
 
   <div class="rep-grid">
     <div class="rep-col">
@@ -56,7 +57,7 @@
       <section class="rep-card" aria-label="Conversion funnel">
         <div class="rep-card-head">
           <h2>Conversion funnel</h2>
-          <span class="rep-card-meta clay">{{ win_rate }}% lead → paid</span>
+          <span class="rep-card-meta clay">{{ win_rate }}% currently closed</span>
         </div>
         <div class="funnel">
           {% for row in funnel %}
@@ -78,16 +79,16 @@
           {% endfor %}
         </div>
         {% if archived.n %}
-        <p class="funnel-archived muted">Archived / lost: {{ archived.n }} project{{ "s" if archived.n != 1 }} · ${{ "%.0f" % (archived.cents / 100) }} booked</p>
+        <p class="funnel-archived muted">Archived: {{ archived.n }} project{{ "s" if archived.n != 1 }} · ${{ "%.0f" % (archived.cents / 100) }} invoiced</p>
         {% endif %}
-        <p class="muted funnel-note">“Reached” counts projects currently at or beyond a stage — stage moves are forward-only, so this approximates how many ever hit each stage (archived projects' depth isn't tracked). The day count is the longest a current project has sat in that stage.</p>
+        <p class="muted funnel-note">These bars show where projects sit now. A later stage is also counted in the earlier bars because stage moves only go forward. That is not a record of who passed through each stage. Archived is not counted as lost, and closed is not the same as paid.</p>
       </section>
     </div>
 
     <div class="rep-col">
 
       <section class="tc-card" aria-label="Top clients by lifetime value">
-        <h2>Top clients <span class="tc-sub">· by cash collected, all time</span></h2>
+        <h2>Top clients <span class="tc-sub">· by invoice payments, all time</span></h2>
         {% if top_clients %}
         {% for r in top_clients %}
         <a class="tc-row" href="/admin/studio/clients/{{ r.id }}">
@@ -97,7 +98,7 @@
         </a>
         {% endfor %}
         {% else %}
-        <p class="tc-empty">No payments collected yet — paying clients rank here once Stripe records a payment.</p>
+        <p class="tc-empty">Clients appear here after an invoice payment.</p>
         {% endif %}
       </section>
 
@@ -140,7 +141,7 @@
         <table class="report-table">
           <tbody>
             <tr><td>Galleries</td><td class="num">{{ delivery.galleries }}</td></tr>
-            <tr><td>Delivered projects</td><td class="num">{{ delivery.delivered }}</td></tr>
+            <tr><td>Closed projects</td><td class="num">{{ delivery.delivered }}</td></tr>
             <tr><td>Downloads</td><td class="num">{{ delivery.downloads }}</td></tr>
             <tr><td>Emails captured</td><td class="num">{{ delivery.emails }}</td></tr>
             <tr><td>Form submissions</td><td class="num">{{ delivery.submissions }}</td></tr>

@@ -34,6 +34,7 @@ async def save_upload(file, dest: Path) -> int:
 _STATUS_STYLE = {
     "Delivered": ("#9cc178", "#20271a"),
     "Proofing": ("#d8a857", "#2b2413"),
+    "Published": ("#8fbfd4", "#1a2428"),
     "Draft": ("#aba9a3", "#242424"),
     "Expiring": ("#d98a78", "#2e1a18"),
 }
@@ -209,6 +210,8 @@ def gallery_card(g, today_iso: str, soon_iso: str) -> dict:
         status = "Expiring"
     elif g["n_proof"] and g["n_proof_pending"]:
         status = "Proofing"
+    elif not g["n_assets"]:
+        status = "Published"
     else:
         status = "Delivered"
     color, bg = _STATUS_STYLE[status]
