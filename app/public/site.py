@@ -16,15 +16,15 @@ from .. import (
     db,
     features,
     imaging,
-    inquiry_notify,
+    intake,
     jobs,
-    mailer,
     scheduling,
     security,
     specialties,
 )
 from ..http_cache import PUBLIC_24H, conditional_file
 from ..render import ROOT, _static_rev, templates
+from ..validation import one_line, valid_email
 from . import site_catalog as _site_catalog
 from .site_media import (  # noqa: F401  (re-exported: tests and other modules import these from site)
     _public_photo_spec,
@@ -625,11 +625,11 @@ def submit_inquiry(
             "before sending another one. If it's urgent, email me directly.",
             429,
         )
-    name, email, message = name.strip(), email.strip(), message.strip()
+    name, email, message = one_line(name), email.strip(), message.strip()
     bad = []
     if not name:
         bad.append("name")
-    if not ("@" in email and "." in email.rsplit("@", 1)[-1]):
+    if not valid_email(email):
         bad.append("email")
     if not message:
         bad.append("message")
@@ -656,44 +656,30 @@ def submit_inquiry(
     full_message = message
     if details:
         full_message += "\n\n— Project details —\n" + "\n".join(f"{lbl}: {v}" for lbl, v in details)
-    security.inquiry_record(ip, security.INQUIRY_BUCKET_CONTACT)
-    iid = db.run(
-        """INSERT INTO inquiries
-                    (name, email, business, message, service, shoot_date, phone,
-                     referral_source)
-                    VALUES (?,?,?,?,?,?,?,?)""",
-        (
-            name,
-            email,
-            business.strip() or None,
-            full_message,
-            service or None,
-            shoot_date or None,
-            phone,
-            # Only a value from the fixed set reaches the column — anything else
-            # (a tampered POST, a stale option) stores NULL, so the rollup in
-            # admin/reports.py can trust every non-NULL row.
-            referral.strip() if referral.strip() in _site_catalog.REFERRAL_SOURCES else None,
-        ),
-    )
-    # Owner notify is async + idempotent via jobs (survives SMTP outages).
-    inquiry_notify.enqueue_owner_email(iid)
-    # Visitor acknowledgement remains best-effort and never blocks intake.
-    if mailer.configured():
-        acknowledgement = (
-            f"Hi {name},\n\n"
-            "Thanks for reaching out — your inquiry made it through. I review "
-            "every project personally and will reply within one business day "
-            "with availability, any follow-up questions, and the best next step.\n\n"
-            f"See services and starting rates: {config.BASE_URL}/services\n"
-            f"Ready to choose a time? {config.BASE_URL}/book\n\n"
-            f"Kevin\n{config.SITE_NAME}\n"
+    with db.tx() as con:
+        iid, job_ids = intake.record(
+            con,
+            {
+                "name": name,
+                "email": email,
+                "business": business.strip() or None,
+                "message": full_message,
+                "service": service or None,
+                "shoot_date": shoot_date or None,
+                "phone": phone,
+                # Only a value from the fixed set reaches the column — anything else
+                # (a tampered POST, a stale option) stores NULL, so the rollup in
+                # admin/reports.py can trust every non-NULL row.
+                "referral_source": referral.strip()
+                if referral.strip() in _site_catalog.REFERRAL_SOURCES
+                else None,
+            },
+            notion=True,
+            acknowledge=True,
         )
-        try:
-            mailer.send(email, "Your inquiry is in — what happens next", acknowledgement)
-        except Exception as e:
-            log.warning("inquiry %s acknowledgement email failed: %s", iid, type(e).__name__)
-    jobs.enqueue("notion_sync_inquiry", {"inquiry_id": iid})
+    jobs.dispatch(job_ids)
+    # Counted only once the lead is safe: a failed save must not use up the retries.
+    security.inquiry_record(ip, security.INQUIRY_BUCKET_CONTACT)
     log.info("inquiry %s received", iid)
     return templates.TemplateResponse(
         request,

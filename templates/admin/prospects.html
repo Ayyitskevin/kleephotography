@@ -8,6 +8,7 @@
     <p class="pgtop-sub">Businesses to research and qualify for photography.</p>
   </div>
   <div class="pgtop-actions">
+    <a class="pgtop-link" href="/admin/studio/prospects/board?q={{ q|urlencode }}">Sales board</a>
     <a class="pgtop-link" href="/admin/studio/prospects/follow-ups">Daily follow-ups</a>
     <a class="pgtop-link" href="/admin/inbox">Inbound inquiries</a>
     <a class="pgtop-link" href="/admin/studio/clients">Clients</a>
@@ -25,7 +26,7 @@
   </form>
   <p>{{ total }} prospect{{ 's' if total != 1 }}{% if q %} matching your search{% endif %} · Page {{ page }}</p>
   <p class="muted">Saved prospects are separate from inbound inquiries and the project pipeline. Qualification records your assessment, not a reply or booking.</p>
-  <div class="sr-prospects-table">
+  <div class="sr-prospects-table" role="region" aria-label="Prospects" tabindex="0">
     <table class="list">
       <thead><tr><th>Business / contact</th><th>Specialty</th><th>Qualification</th><th>Source</th></tr></thead>
       <tbody>

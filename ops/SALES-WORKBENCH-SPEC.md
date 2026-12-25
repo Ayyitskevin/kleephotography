@@ -2,7 +2,7 @@
 
 Prepared for Kevin · 12 November 2026 · planning timezone: America/New_York
 
-**Status: incremental implementation contract.** S1 (bidirectional review navigation) is merged; S2 (handoff continuity and complete browser journey) is implemented in this candidate. S3–S7 remain planned. Verification and publication status are recorded in the PR; implementation is not deployment. This document authorizes no deployment, sending or payment operation. It extends [ARCHITECTURE.md](ARCHITECTURE.md); [SOLO-SALES.md](SOLO-SALES.md) records the implemented behavior and verification.
+**Status: incremental implementation contract.** S1 (bidirectional review navigation) and S2 (handoff continuity and complete browser journey) are merged. An interactive **Outbound sales Kanban board** (`/admin/studio/prospects/board`) is added as a zero-migration, fact-derived projection over existing `prospects`, `tasks`, `prospect_contact_events`, `prospect_handoffs`, and `prospect_outreach_preferences` records (amending this spec to expose Kanban stage-lane visibility and qualification moves without altering `prospects` schema or fabricating outreach/handoffs). Contact and the next step can be recorded from the board in one save; see SOLO-SALES.md. S3–S7 remain planned. Verification and publication status are recorded in the PR; implementation is not deployment. This document authorizes no deployment, sending or payment operation. It extends [ARCHITECTURE.md](ARCHITECTURE.md); [SOLO-SALES.md](SOLO-SALES.md) records the implemented behavior and verification.
 
 ## 1. Outcome and verified baseline
 

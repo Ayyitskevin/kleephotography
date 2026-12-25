@@ -340,6 +340,14 @@ def check_admin_password(password: str) -> bool:
     return secrets.compare_digest(password.encode("utf-8"), config.ADMIN_PASSWORD.encode("utf-8"))
 
 
+def _bearer_ok(request: Request, token: str) -> bool:
+    """Constant-time bearer check, on bytes for the reason given in
+    check_admin_password: a non-ASCII header is a wrong token, not a 500.
+    latin-1 is how the server decoded the header, so it always encodes back."""
+    header = request.headers.get("Authorization", "").encode("latin-1")
+    return secrets.compare_digest(header, f"Bearer {token}".encode())
+
+
 def require_argus_token(request: Request) -> None:
     """Bearer gate for the published-gallery index (config.ARGUS_TOKEN).
 
@@ -348,9 +356,7 @@ def require_argus_token(request: Request) -> None:
     """
     if not config.ARGUS_TOKEN:
         raise HTTPException(status_code=503, detail="galleries api disarmed")
-    header = request.headers.get("Authorization", "")
-    expected = f"Bearer {config.ARGUS_TOKEN}"
-    if not secrets.compare_digest(header, expected):
+    if not _bearer_ok(request, config.ARGUS_TOKEN):
         raise HTTPException(status_code=401, detail="bad token")
 
 
@@ -374,13 +380,11 @@ def healthz_detail_authorized(request: Request) -> bool:
     precisely because of that. A peer-address gate here would have published the
     ops feed to the world while reading like it locked it down.
     """
-    header = request.headers.get("Authorization", "")
-    if not header:
+    if not request.headers.get("Authorization"):
         return False
     if not features.healthz_detail_enabled():
         raise HTTPException(status_code=503, detail="healthz detail disarmed")
-    expected = f"Bearer {config.HEALTHZ_TOKEN}"
-    if not secrets.compare_digest(header, expected):
+    if not _bearer_ok(request, config.HEALTHZ_TOKEN):
         raise HTTPException(status_code=401, detail="bad token")
     return True
 
@@ -394,7 +398,5 @@ def require_shots_token(request: Request) -> None:
     """
     if not features.shots_api_enabled():
         raise HTTPException(status_code=503, detail="shots api disarmed")
-    header = request.headers.get("Authorization", "")
-    expected = f"Bearer {config.SHOTS_TOKEN}"
-    if not secrets.compare_digest(header, expected):
+    if not _bearer_ok(request, config.SHOTS_TOKEN):
         raise HTTPException(status_code=401, detail="bad token")

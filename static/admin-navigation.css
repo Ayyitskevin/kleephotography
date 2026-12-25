@@ -29,3 +29,61 @@
 .admin-shell .dash-top-actions { flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .admin-shell .dash-top-actions > form { display: flex; flex-wrap: wrap; gap: .5rem; }
 .sr-admin .ns-pal-sub { color: var(--sr-ink-soft); }
+
+/* Signing out is always reachable and never the primary action. The deck paints
+   every submit button amber, which made it the loudest control on each page. */
+.sr-admin .sr-rail button.sr-rail-cmd[type="submit"] { padding: 0; background: none;
+  border: 0; color: var(--sr-ink-faint); }
+.sr-admin .sr-rail button.sr-rail-cmd[type="submit"]:hover { color: var(--sr-cream); }
+.sr-admin .dash-top-actions button.dash-signout[type="submit"] { background: none;
+  border: 1px solid var(--sr-line-raised); color: var(--sr-ink-soft); }
+.sr-admin .dash-top-actions button.dash-signout[type="submit"]:hover { color: var(--sr-cream);
+  border-color: var(--sr-ink-faint); }
+
+/* Scrolling tables clip what they hold, screen-reader text included. Unpositioned,
+   an absolutely placed .sr-only label escaped and widened the page. */
+.admin-shell .fin-tbl-scroll, .admin-shell .inv-table-wrap, .admin-shell .table-scroll,
+.admin-shell .sr-prospects-table, .admin-shell table.list { position: relative; }
+
+/* Phones: the page bar wraps instead of pushing the page sideways, and it scrolls
+   away with the page because two rows of it would cover half a small screen. */
+@media (max-width: 860px) {
+  .admin-shell .pgtop { position: relative; top: auto; flex-wrap: wrap; row-gap: .85rem; }
+  .admin-shell .admin-topbar.dash-top { position: static; }
+  .admin-shell .pgtop-lead { flex: 1 1 100%; min-width: 0; flex-wrap: wrap; }
+  .admin-shell .pgtop-actions { flex: 1 1 100%; flex-wrap: wrap; margin-left: 0; min-width: 0; }
+  .admin-shell .sr-bench-keys { display: none; } /* keyboard shortcuts */
+  /* The create form hangs off the bar, not its button, so it always fits. */
+  .admin-shell .stu-newproj { position: static; }
+  .admin-shell .stu-newproj-pop { left: 20px; right: 20px; width: auto; }
+  .admin-shell .gd-bulk { flex-wrap: wrap; }
+  .admin-shell .room-grid { grid-template-columns: minmax(0, 1fr); }
+  .admin-shell .panel-head, .admin-shell .preset-head { flex-wrap: wrap; }
+  .admin-shell .inline-form { min-width: 0; max-width: 100%; }
+  .admin-shell .inline-form select { max-width: 100%; }
+  /* Nothing is pinned above a table here, so its header has nothing to clear. */
+  .admin-shell table.list thead th,
+  .admin-shell table.list tr:first-child th { position: static; }
+}
+@media (max-width: 1080px) {
+  /* A bare 1fr track grows to its widest child; the line table scrolls instead. */
+  .admin-shell .inv-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Twelve months in a phone-width card: slimmer columns, every other label. */
+.admin-shell .rev-bar-wrap { min-width: 0; }
+@media (max-width: 600px) {
+  .admin-shell .rev-chart { gap: .25rem; }
+  .admin-shell .rev-label { font-size: .6rem; }
+  .admin-shell .rev-bar-wrap:nth-last-child(even) .rev-label { visibility: hidden; }
+}
+
+/* The gear on a gallery tile appears on hover, which a touch screen never sends. */
+@media (hover: none) {
+  .admin-shell .gd-gear { opacity: 1; }
+  .admin-shell .gd-tile-vid + .gd-ov + .gd-manage { left: 42px; } /* beside the play badge */
+}
+@media (max-width: 600px) {
+  .admin-shell .gd-manage-body { width: min(230px, calc(100vw - 48px)); }
+  .admin-shell .gd-masonry > .gd-tile:nth-child(even) .gd-manage-body { left: auto; right: -9px; }
+}

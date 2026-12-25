@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import config, db
-from app.admin import home_context, studio
+from app.admin import home_context, prospect_followups, studio
 from app.main import app
 
 
@@ -103,6 +103,7 @@ _HOME_KEYS = {
     "outstanding",
     "overdue_inv",
     "pipeline",
+    "prospect_work",
     "queue",
     "recent_galleries",
     "recent_paid",
@@ -167,11 +168,23 @@ _ROW_KEYS = {
     "revenue_months": {"label", "cents", "pct", "current"},
     "pipeline": {"key", "label", "n", "projects"},
     "next_steps": {"tone", "key", "text", "url"},
-    "on_deck": {"lane", "stock", "title", "meta", "url", "action", "badge", "key", "second"},
+    "on_deck": {
+        "lane",
+        "stock",
+        "title",
+        "meta",
+        "note",
+        "url",
+        "action",
+        "badge",
+        "key",
+        "second",
+    },
 }
 
 _NESTED_KEYS = {
     "kpi": {"inquiries_delta", "bookings_delta", "collected_7d_cents"},
+    "prospect_work": {"due_total", "overdue_total", "held_total", "due_url", "held_url"},
     "revenue": {
         "paid_cents",
         "paid_n",
@@ -697,3 +710,528 @@ def test_a_single_favourite_reads_as_one_take(admin_client):
         db.run("DELETE FROM assets WHERE gallery_id=?", (gid,))
         db.run("DELETE FROM visitors WHERE gallery_id=?", (gid,))
         db.run("DELETE FROM galleries WHERE id=?", (gid,))
+
+
+# --- due prospect work on Home (Sales Workbench S5 / section 5.D) ------------
+
+
+def _insert_prospect(
+    pids: list[int],
+    business: str,
+    *,
+    due_date: str | None = None,
+    task_title: str = "Send menu sample",
+    qualification: str = "potential_fit",
+    done: int = 0,
+    canceled_at: str | None = None,
+) -> tuple[int, int | None]:
+    pid = db.run(
+        "INSERT INTO prospects (business, source, qualification, business_key, contact_key) "
+        "VALUES (?, 'Synthetic fixture', ?, ?, '')",
+        (business, qualification, business.casefold()),
+    )
+    pids.append(pid)
+    tid = None
+    if due_date is not None:
+        done_at = f"{due_date} 12:00:00" if done else None
+        tid = db.run(
+            "INSERT INTO tasks (title, due_date, prospect_id, done, done_at, canceled_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (task_title, due_date, pid, done, done_at, canceled_at),
+        )
+    return pid, tid
+
+
+def _insert_pref(
+    prospect_id: int,
+    *,
+    mode: str = "active",
+    snoozed_until: str | None = None,
+    email_blocked: int = 0,
+    sms_blocked: int = 0,
+    call_blocked: int = 0,
+    reason: str = "Synthetic preference",
+) -> None:
+    db.run(
+        """INSERT INTO prospect_outreach_preferences
+           (prospect_id, mode, snoozed_until, email_blocked, sms_blocked, call_blocked,
+            reason, version, last_command_digest)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'home-test-digest')""",
+        (prospect_id, mode, snoozed_until, email_blocked, sms_blocked, call_blocked, reason),
+    )
+
+
+def _insert_handoff(
+    prospect_id: int,
+    client_id: int,
+    project_id: int,
+    *,
+    operation_key: str,
+    task_id: int | None = None,
+    task_disposition: str = "none",
+) -> None:
+    db.run(
+        """INSERT INTO prospect_handoffs
+           (prospect_id, client_id, project_id, operation_key, request_digest,
+            prospect_snapshot, photography_need, task_id, task_disposition)
+           VALUES (?, ?, ?, ?, 'home-test-digest', '{}', 'Menu photography', ?, ?)""",
+        (prospect_id, client_id, project_id, operation_key, task_id, task_disposition),
+    )
+
+
+def _drop_prospects(prospect_ids: list[int]) -> None:
+    if not prospect_ids:
+        return
+    marks = ",".join("?" for _ in prospect_ids)
+    db.run(
+        f"DELETE FROM prospect_outreach_preferences WHERE prospect_id IN ({marks})", prospect_ids
+    )
+    db.run(f"DELETE FROM prospect_handoffs WHERE prospect_id IN ({marks})", prospect_ids)
+    db.run(f"DELETE FROM tasks WHERE prospect_id IN ({marks})", prospect_ids)
+    db.run(f"DELETE FROM prospects WHERE id IN ({marks})", prospect_ids)
+
+
+@pytest.mark.unit
+def test_prospect_restriction_note_never_implies_consent():
+    assert (
+        home_context._prospect_restriction_note({"blocked": [], "preference_conflict": False}) == ""
+    )
+    note = home_context._prospect_restriction_note(
+        {"blocked": ["email"], "preference_conflict": False}
+    )
+    assert "Excluded: email" in note
+    assert "no consent implied" in note
+    assert "allowed" not in note.lower()
+    both = home_context._prospect_restriction_note(
+        {"blocked": ["email", "sms"], "preference_conflict": True}
+    )
+    assert "Excluded: email, sms" in both
+    assert "Conflicting channel preferences" in both
+
+
+@pytest.mark.unit
+def test_on_deck_ranks_prospects_between_replies_and_shipping_with_8_cap():
+    today_iso = "2027-04-15"
+    invoices = [
+        {
+            "id": 1,
+            "title": "Invoice A",
+            "total_cents": 50_000,
+            "outstanding_cents": 50_000,
+            "due_date": "2027-04-10",
+            "client_name": "Sam",
+            "company": "Harbor Co",
+            "overdue": True,
+        }
+    ]
+    queue = [
+        {
+            "id": 2,
+            "name": "Morgan",
+            "age_days": 3,
+            "context": "Menu shoot",
+            "second": "Draft proposal",
+        }
+    ]
+    due_prospects = [
+        {
+            "id": 10 + i,
+            "business": f"Bistro {i}",
+            "title": f"Follow up {i}",
+            "due_date": "2027-04-14" if i == 0 else today_iso,
+            "outreach": {"blocked": [], "preference_conflict": False},
+        }
+        for i in range(9)
+    ]
+    galleries = [
+        {
+            "id": 3,
+            "title": "Draft Shoot",
+            "published": 0,
+            "n_assets": 4,
+            "client_company": "Harbor Co",
+            "client_name": "Sam",
+        }
+    ]
+    next_steps = [
+        {"key": "inv_overdue:1", "tone": "warn", "text": "inv", "url": "/admin/studio/invoices/1"},
+        {"key": "inq_reply:2", "tone": "warn", "text": "inq", "url": "/admin/inbox"},
+        {
+            "key": "retainer_send:4",
+            "tone": "info",
+            "text": "Send retainer",
+            "url": "/admin/studio/projects/4",
+        },
+    ]
+
+    deck = home_context._ctx_on_deck(
+        next_steps, set(), invoices, queue, due_prospects, galleries, today_iso
+    )
+    assert len(deck) == 8
+    assert [c["lane"] for c in deck] == ["money", "reply"] + ["prospect"] * 6
+    assert deck[2]["badge"] == "Overdue"
+    assert deck[2]["action"] == "Review"
+    assert deck[2]["key"] is None
+    assert deck[2]["url"] == "/admin/studio/prospects/review-work?review=due&prospect_id=10"
+    assert deck[3]["badge"] == "Due today"
+
+    # With only one prospect, shipping and booking still follow after prospect.
+    small = home_context._ctx_on_deck(
+        next_steps, set(), invoices, queue, due_prospects[:1], galleries, today_iso
+    )
+    assert [c["lane"] for c in small] == ["money", "reply", "prospect", "shipping", "booking"]
+
+
+@pytest.mark.integration
+def test_home_surfaces_due_prospects_replaces_quiet_hero_and_stays_read_only(
+    admin_client, pinned_clock
+):
+    """Due/overdue prospects land on Home in (due_date, id) order, keep not_fit
+    and handed-off obligations, link to guided review, escape untrusted text,
+    replace the quiet-morning hero sentence, and write zero rows."""
+    today = pinned_clock
+    yesterday = (today - dt.timedelta(days=1)).isoformat()
+    today_iso = today.isoformat()
+    tomorrow = (today + dt.timedelta(days=1)).isoformat()
+
+    pids: list[int] = []
+    client_id = None
+    try:
+        p_overdue, _ = _insert_prospect(
+            pids, "Cedar Bistro", due_date=yesterday, task_title="Share dinner menu samples"
+        )
+        p_today, _ = _insert_prospect(
+            pids,
+            "Alder Bakery <script>alert(1)</script>",
+            due_date=today_iso,
+            task_title="Confirm morning pastry shoot <b>date</b>",
+        )
+        p_not_fit, _ = _insert_prospect(
+            pids,
+            "Not Fit Diner",
+            due_date=today_iso,
+            task_title="Close out pending follow-up",
+            qualification="not_fit",
+        )
+        p_handoff, t_handoff = _insert_prospect(
+            pids, "Linked Roasters", due_date=today_iso, task_title="Check retained follow-up"
+        )
+        _insert_prospect(pids, "Tomorrow Cafe", due_date=tomorrow, task_title="Wait until tomorrow")
+        _insert_prospect(
+            pids, "Done Kitchen", due_date=yesterday, task_title="Already finished", done=1
+        )
+
+        client_id = db.run("INSERT INTO clients (name) VALUES (?)", ("Linked Roasters Co",))
+        project_id = db.run(
+            "INSERT INTO projects (client_id, title, status) VALUES (?, 'Roasters Shoot', 'proposal_sent')",
+            (client_id,),
+        )
+        _insert_handoff(
+            p_handoff,
+            client_id,
+            project_id,
+            operation_key="home-test-handoff-01",
+            task_id=t_handoff,
+            task_disposition="keep",
+        )
+
+        # Snapshot write-table counts before visiting Home (must be strictly read-only).
+        before_counts = {
+            table: db.one(f"SELECT COUNT(*) AS n FROM {table}")["n"]
+            for table in (
+                "tasks",
+                "prospect_contact_events",
+                "audit_log",
+                "dismissed_nudges",
+                "jobs",
+            )
+        }
+
+        resp = admin_client.get("/admin/home")
+        assert resp.status_code == 200
+        ctx = resp.context
+        html = resp.text
+
+        after_counts = {
+            table: db.one(f"SELECT COUNT(*) AS n FROM {table}")["n"]
+            for table in (
+                "tasks",
+                "prospect_contact_events",
+                "audit_log",
+                "dismissed_nudges",
+                "jobs",
+            )
+        }
+        assert after_counts == before_counts
+
+        assert ctx["prospect_work"]["due_total"] == 4
+        assert ctx["prospect_work"]["overdue_total"] == 1
+        assert ctx["prospect_work"]["held_total"] == 0
+
+        prospect_cards = [c for c in ctx["on_deck"] if c["lane"] == "prospect"]
+        assert [c["title"] for c in prospect_cards] == [
+            "Cedar Bistro",
+            "Alder Bakery <script>alert(1)</script>",
+            "Not Fit Diner",
+            "Linked Roasters",
+        ]
+        assert prospect_cards[0]["badge"] == "Overdue"
+        assert f"Share dinner menu samples · due {yesterday}" == prospect_cards[0]["meta"]
+        assert (
+            prospect_cards[0]["url"]
+            == f"/admin/studio/prospects/review-work?review=due&prospect_id={p_overdue}"
+        )
+        assert prospect_cards[0]["action"] == "Review"
+        assert prospect_cards[0]["key"] is None
+        assert prospect_cards[1]["badge"] == "Due today"
+        assert "Tomorrow Cafe" not in html
+        assert "Done Kitchen" not in html
+        assert "<script>alert(1)</script>" not in html
+        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
+        assert "Inbox clear, nothing owed" not in html
+        assert "Deck clear" not in html
+        assert "data-deck-readonly" in html
+        assert "4 due prospects" in html
+        assert "/admin/studio/prospects/follow-ups?filter=due" in html
+        assert "/admin/studio/prospects/follow-ups?filter=held" in html
+
+        # Direct review link lands on that exact prospect in the due queue.
+        review = admin_client.get(prospect_cards[0]["url"])
+        assert review.status_code == 200
+        assert "Cedar Bistro" in review.text
+    finally:
+        _drop_prospects(pids)
+        if client_id is not None:
+            _drop_client(client_id)
+
+
+@pytest.mark.integration
+def test_home_keeps_8_card_cap_while_counting_all_due_prospects_even_when_deck_is_full(
+    admin_client, pinned_clock
+):
+    """Both cap cases: (1) 10 due prospects cap at 8 cards while showing 10 due,
+    and (2) 8 higher-priority cards fill the deck so 0 prospect cards fit yet
+    the independent due count still reports all eligible due prospects."""
+    today = pinned_clock
+    pids: list[int] = []
+    inquiry_ids: list[int] = []
+    client_id = None
+    try:
+        for i in range(10):
+            due = (today - dt.timedelta(days=10 - i)).isoformat()
+            _insert_prospect(pids, f"Cap Bistro {i:02d}", due_date=due, task_title=f"Call {i:02d}")
+
+        resp = admin_client.get("/admin/home")
+        ctx = resp.context
+        assert len(ctx["on_deck"]) == 8
+        assert ctx["prospect_work"]["due_total"] == 10
+        assert "10 due prospects" in resp.text
+
+        # Now flood money + reply lanes with 8 higher-priority items so 0 prospect cards fit.
+        client_id = db.run("INSERT INTO clients (name) VALUES (?)", ("Flood Client",))
+        project_id = db.run(
+            "INSERT INTO projects (client_id, title) VALUES (?, 'Flood Shoot')", (client_id,)
+        )
+        for i in range(4):
+            db.run(
+                """INSERT INTO invoices (project_id, slug, title, total_cents, status, due_date)
+                   VALUES (?, ?, ?, 50000, 'sent', ?)""",
+                (
+                    project_id,
+                    f"flood-inv-{i}",
+                    f"Flood Invoice {i}",
+                    (today - dt.timedelta(days=5)).isoformat(),
+                ),
+            )
+        for i in range(4):
+            inquiry_ids.append(
+                db.run(
+                    """INSERT INTO inquiries (name, email, message, created_at)
+                       VALUES (?, ?, 'flood', datetime('now', '-500 days'))""",
+                    (f"Flood Lead {i}", f"flood-{i}@example.com"),
+                )
+            )
+
+        filled = admin_client.get("/admin/home")
+        filled_ctx = filled.context
+        assert len(filled_ctx["on_deck"]) == 8
+        assert [c for c in filled_ctx["on_deck"] if c["lane"] == "prospect"] == []
+        assert filled_ctx["prospect_work"]["due_total"] == 10
+        assert "10 due prospects" in filled.text
+    finally:
+        for inq_id in inquiry_ids:
+            db.run("DELETE FROM inquiries WHERE id=?", (inq_id,))
+        if client_id is not None:
+            _drop_client(client_id)
+        _drop_prospects(pids)
+
+
+@pytest.mark.integration
+def test_home_excludes_held_prospects_surfaces_partial_restrictions_and_leap_day(
+    admin_client, monkeypatch
+):
+    """Held prospects (stopped, active pause, all channels blocked, linked-client
+    hold) stay out of the due count and On deck with their own held link; expired
+    pauses and partial channel restrictions appear with an honest note; leap day
+    boundaries hold."""
+    leap_day = dt.date(2028, 2, 29)
+    monkeypatch.setattr(studio, "_today", lambda: leap_day)
+    prev_day = "2028-02-28"
+    day_iso = "2028-02-29"
+    next_day = "2028-03-01"
+
+    pids: list[int] = []
+    client_id = None
+    try:
+        p_partial, _ = _insert_prospect(
+            pids, "Partial Cafe", due_date=prev_day, task_title="Follow up menu"
+        )
+        p_expired, _ = _insert_prospect(
+            pids, "Expired Pause Bistro", due_date=day_iso, task_title="Check back in"
+        )
+        p_stopped, _ = _insert_prospect(
+            pids, "Stopped Diner", due_date=prev_day, task_title="Do not show"
+        )
+        p_paused, _ = _insert_prospect(
+            pids, "Paused Bakery", due_date=prev_day, task_title="Still paused"
+        )
+        p_all_blocked, _ = _insert_prospect(
+            pids, "All Blocked Bar", due_date=prev_day, task_title="Blocked"
+        )
+        p_linked_held, t_linked_held = _insert_prospect(
+            pids, "Linked Kitchen A", due_date=prev_day, task_title="Linked"
+        )
+        p_linked_stop, _ = _insert_prospect(pids, "Linked Kitchen B")
+        _insert_prospect(pids, "March Cafe", due_date=next_day, task_title="Future")
+
+        # Partial exclusion: email blocked (eligible, must surface restriction).
+        _insert_pref(p_partial, email_blocked=1, reason="No email")
+        # Expired pause: snoozed_until < leap_day -> eligible again.
+        _insert_pref(p_expired, mode="snoozed", snoozed_until=prev_day, reason="Short pause")
+        # Stopped -> held.
+        _insert_pref(p_stopped, mode="stopped", reason="Asked not to contact")
+        # Active pause through today -> held.
+        _insert_pref(p_paused, mode="snoozed", snoozed_until=day_iso, reason="Paused today")
+        # All 3 channels blocked -> held.
+        _insert_pref(
+            p_all_blocked,
+            email_blocked=1,
+            sms_blocked=1,
+            call_blocked=1,
+            reason="All channels off",
+        )
+        # Linked-client hold: B is stopped and both A and B hand off to the same client.
+        client_id = db.run("INSERT INTO clients (name) VALUES (?)", ("Shared Group",))
+        project_id = db.run(
+            "INSERT INTO projects (client_id, title) VALUES (?, 'Group Shoot')", (client_id,)
+        )
+        _insert_handoff(
+            p_linked_held,
+            client_id,
+            project_id,
+            operation_key="home-test-handoff-link-a",
+            task_id=t_linked_held,
+            task_disposition="keep",
+        )
+        _insert_handoff(
+            p_linked_stop,
+            client_id,
+            project_id,
+            operation_key="home-test-handoff-link-b",
+        )
+        _insert_pref(p_linked_stop, mode="stopped", reason="Group stop")
+
+        resp = admin_client.get("/admin/home")
+        ctx = resp.context
+        html = resp.text
+
+        assert ctx["prospect_work"]["due_total"] == 2
+        assert ctx["prospect_work"]["overdue_total"] == 1
+        assert ctx["prospect_work"]["held_total"] == 5
+
+        cards = [c for c in ctx["on_deck"] if c["lane"] == "prospect"]
+        assert [(c["title"], c["badge"]) for c in cards] == [
+            ("Partial Cafe", "Overdue"),
+            ("Expired Pause Bistro", "Due today"),
+        ]
+        assert "Excluded: email" in cards[0]["note"]
+        assert "no consent implied" in cards[0]["note"]
+        assert "Excluded: email" in html
+        assert "On hold (5)" in html
+        for hidden in (
+            "Stopped Diner",
+            "Paused Bakery",
+            "All Blocked Bar",
+            "Linked Kitchen A",
+            "March Cafe",
+        ):
+            assert hidden not in html
+    finally:
+        _drop_prospects(pids)
+        if client_id is not None:
+            _drop_client(client_id)
+
+
+@pytest.mark.integration
+def test_home_reads_studio_today_once_including_prospect_queue(monkeypatch):
+    """_home_context promises one studio clock per page; _queue_rows accepts the
+    bound day so neither due nor held prospect reads call studio._today() again."""
+    pids: list[int] = []
+    calls = 0
+    pinned = dt.date(2027, 4, 15)
+
+    def one_shot_today() -> dt.date:
+        nonlocal calls
+        calls += 1
+        assert calls == 1, "studio._today() was read more than once in _home_context()"
+        return pinned
+
+    try:
+        p_due, _ = _insert_prospect(
+            pids, "Clock Once Cafe", due_date="2027-04-15", task_title="Check in"
+        )
+        p_held, _ = _insert_prospect(
+            pids, "Clock Once Held", due_date="2027-04-15", task_title="Paused"
+        )
+        _insert_pref(p_held, mode="stopped", reason="Hold")
+
+        monkeypatch.setattr(studio, "_today", one_shot_today)
+        ctx = home_context._home_context()
+
+        assert calls == 1
+        assert ctx["prospect_work"]["due_total"] == 1
+        assert ctx["prospect_work"]["held_total"] == 1
+
+        # Explicit today= overrides studio._today() directly on _queue_rows.
+        monkeypatch.setattr(studio, "_today", lambda: dt.date(2027, 4, 14))
+        assert [r["id"] for r in prospect_followups._queue_rows("due", "", today="2027-04-15")] == [
+            p_due
+        ]
+        assert prospect_followups._queue_rows("due", "", today="2027-04-14") == []
+    finally:
+        _drop_prospects(pids)
+
+
+@pytest.mark.integration
+def test_home_hides_zero_due_link_when_only_held_prospects_exist(admin_client, pinned_clock):
+    """With only held prospects, Home shows the On hold link and hides '0 due prospects'."""
+    pids: list[int] = []
+    try:
+        p_held, _ = _insert_prospect(
+            pids, "Held Only Bistro", due_date=pinned_clock.isoformat(), task_title="Paused task"
+        )
+        _insert_pref(p_held, mode="stopped", reason="Do not contact")
+
+        resp = admin_client.get("/admin/home")
+        assert resp.status_code == 200
+        ctx = resp.context
+        html = resp.text
+
+        assert ctx["prospect_work"]["due_total"] == 0
+        assert ctx["prospect_work"]["held_total"] == 1
+        assert "On hold (1)" in html
+        assert "/admin/studio/prospects/follow-ups?filter=held" in html
+        assert "0 due prospect" not in html
+        assert "Held Only Bistro" not in html
+    finally:
+        _drop_prospects(pids)

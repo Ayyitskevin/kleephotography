@@ -114,7 +114,7 @@
 
   {% if deliveries %}
   <table class="list">
-    <tr><th>Logged</th><th>Deliverable</th><th>Qty</th><th>Note</th><th></th></tr>
+    <tr><th>Logged</th><th>Deliverable</th><th>Qty</th><th>Note</th><th><span class="sr-only">Actions</span></th></tr>
     {% for e in deliveries %}
     <tr>
       <td class="muted">{{ e.created_at[:10] }}</td>
@@ -145,7 +145,7 @@
 
   {% if calendar %}
   <table class="list">
-    <tr><th>Date</th><th>Deliverable</th><th>Title</th><th>Status</th><th>Note</th><th></th></tr>
+    <tr><th>Date</th><th>Deliverable</th><th>Title</th><th>Status</th><th>Note</th><th><span class="sr-only">Actions</span></th></tr>
     {% for s in calendar %}
     <tr>
       <td>{{ s.slot_date }}</td>

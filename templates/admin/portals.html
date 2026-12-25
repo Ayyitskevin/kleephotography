@@ -5,16 +5,16 @@
    linking out to the real per-client management (Studio) and the live hub.
    Read-only. #}
 {% block topbar %}
-<div class="pgtop">
+<header class="pgtop">
   <div class="pgtop-lead">
     <p class="pgtop-eyebrow">Content portal</p>
     <h1>Client portals</h1>
     <p class="pgtop-sub">The hubs you share — galleries, social crops, brand assets, usage rights</p>
   </div>
-</div>
+</header>
 {% endblock %}
 {% block admin_body %}
-<div class="fin-wrap">
+<main class="fin-wrap">
 
   <section class="fin-summary fin-summary-4">
     {% for c in cards %}
@@ -84,5 +84,5 @@
   </section>
   {% endif %}
 
-</div>
+</main>
 {% endblock %}

@@ -108,22 +108,28 @@ body.sr-admin .admin-shell, body.sr-admin {
 .sr-admin .sr-deckcard--amber { border-left-color: var(--sr-amber);
   border-color: #3a2c20; background: rgba(227, 154, 45, 0.06); }
 .sr-admin .sr-deckcard--pl { border-left-color: var(--sr-stock-pl); }
+.sr-admin .sr-deckcard--re { border-left-color: var(--sr-stock-re); }
 .sr-admin .sr-deckcard--fb { border-left-color: var(--sr-stock-fb); }
 .sr-admin .sr-deckcard--ok { border-left-color: var(--sr-ok-deep); }
 .sr-admin .sr-deckcard-head { display: flex; justify-content: space-between;
   gap: 10px; margin-bottom: 4px; align-items: baseline; }
 .sr-admin .sr-deckcard-title { font: 600 12.5px/1.4 var(--sr-sans);
-  color: var(--sr-cream); text-decoration: none; }
+  color: var(--sr-cream); text-decoration: none; overflow-wrap: anywhere; }
 .sr-admin .sr-deckcard-badge { font: 500 11px/1 var(--sr-mono); letter-spacing: 0.1em;
   color: var(--sr-warn); white-space: nowrap; }
 .sr-admin .sr-deckcard small { font-size: 11px; color: var(--sr-ink-mute);
   display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sr-admin .sr-deckcard[data-deck-lane="prospect"] .sr-deckcard-meta { white-space: normal;
+  line-height: 1.45; overflow-wrap: anywhere; }
+.sr-admin .sr-deckcard small.sr-deckcard-note { color: var(--sr-amber); white-space: normal;
+  line-height: 1.45; margin-top: 4px; overflow-wrap: anywhere; }
 .sr-admin .sr-deckcard-actions { display: flex; align-items: center; gap: 10px;
   margin-top: 9px; }
 .sr-admin .sr-deckcard-go { font: 700 9.5px/1 var(--sr-mono); letter-spacing: 0.12em;
   text-transform: uppercase; color: var(--sr-house); background: var(--sr-amber);
   padding: 7px 11px; text-decoration: none; }
 .sr-admin .sr-deckcard--pl .sr-deckcard-go { background: var(--sr-stock-pl); }
+.sr-admin .sr-deckcard--re .sr-deckcard-go { background: var(--sr-stock-re); }
 .sr-admin .sr-deckcard--fb .sr-deckcard-go { background: var(--sr-stock-fb); }
 .sr-admin .sr-deckcard--ok .sr-deckcard-go { background: var(--sr-ok-deep); }
 .sr-admin .sr-deckcard-2nd { font: 500 9.5px/1 var(--sr-mono); letter-spacing: 0.1em;
@@ -133,6 +139,13 @@ body.sr-admin .admin-shell, body.sr-admin {
 .sr-admin .sr-deckcard-snooze button { background: none; border: 0;
   color: var(--sr-ink-ghost); cursor: pointer; font-size: 13px; }
 .sr-admin .sr-deckcard-snooze button:hover { color: var(--sr-amber); }
+.sr-admin .sr-deck-prospects { display: flex; flex-wrap: wrap; justify-content: space-between;
+  align-items: baseline; gap: 6px 12px; border-top: 1px solid var(--sr-line-faint);
+  padding-top: 10px; font: 500 11px/1.4 var(--sr-mono); letter-spacing: 0.06em; }
+.sr-admin .sr-deck-prospects-due { color: var(--sr-amber); text-decoration: none; }
+.sr-admin .sr-deck-prospects-due:hover { color: var(--sr-cream); }
+.sr-admin .sr-deck-prospects-held { color: var(--sr-ink-faint); text-decoration: none; }
+.sr-admin .sr-deck-prospects-held:hover { color: var(--sr-cream); }
 .sr-admin .sr-daystrip { margin-top: auto; border-top: 1px solid var(--sr-line-faint);
   padding-top: 14px; font: 500 9.5px/1.9 var(--sr-mono); letter-spacing: 0.08em;
   color: var(--sr-ink-faint); display: flex; flex-direction: column; }
@@ -359,6 +372,22 @@ body.sr-admin .admin-shell, body.sr-admin {
 .sr-admin .ib-row-name { color: var(--sr-cream); }
 .sr-admin .ib-row-time { color: var(--sr-ink-ghost); font-family: var(--sr-mono);
   font-size: 11px; }
+.sr-admin :is(.muted, .pb-map, .tpl-foot) a:not(.sr-btn) { text-decoration: underline; text-underline-offset: 3px; }
+
+/* reference: the cards were painted for the cream shell, so the deck's cream ink
+   disappeared into them */
+.sr-admin .rf-card, .sr-admin .rf-pricing { background: var(--sr-card);
+  border: 1px solid var(--sr-line-faint); border-radius: 0; }
+.sr-admin .rf-stage { border-left-color: var(--sr-line-strong); }
+.sr-admin .rf-dot { border-color: var(--sr-card); }
+.sr-admin .rf-price-row { border-top-color: var(--sr-line-faint); }
+.sr-admin .rf-price-item, .sr-admin .rf-stage-name { color: var(--sr-cream); }
+.sr-admin .rf-price-note, .sr-admin .rf-price-empty { color: var(--sr-ink-faint); }
+.sr-admin .rf-check { color: var(--sr-ok); }
+.sr-admin .pt-url, .sr-admin .pt-actions a { color: var(--sr-amber); }
+
+.sr-admin .ib-row.is-active .ib-row-time { color: var(--sr-ink-faint); }
+.sr-admin .ct-block-note a, .sr-admin .ct-preset-ratio { color: var(--sr-amber); }
 .sr-admin .ib-preview { color: var(--sr-ink-faint); }
 .sr-admin .ib-chan { border-radius: 0; font-family: var(--sr-mono); font-size: 11px;
   letter-spacing: 0.1em; text-transform: uppercase; }
@@ -513,7 +542,7 @@ body.sr-admin .admin-shell, body.sr-admin {
   .sr .nav-menu-btn { display: flex; }
 }
 @media (max-width: 700px) {
-  .sr .sr-wrap { padding: 0 16px; }
+  .sr .sr-wrap { padding-inline: 16px; }
   .sr .site-nav { padding: var(--sr-s4) var(--sr-s4); }
   .sr .nav-menu-btn,
   .sr .site-nav.scrolled + .nav-menu > .nav-menu-btn { top: 14px; right: 16px; }
@@ -917,3 +946,13 @@ body.sr-admin .admin-shell, body.sr-admin {
 .sr .sr-screen-empty { position: absolute; left: 28px; bottom: 64px; display: flex;
   flex-direction: column; gap: var(--sr-s2); max-width: 46ch; color: var(--sr-ink-mute);
   font-size: var(--sr-text-sm); }
+
+/* Chunked gallery upload. Admin-only. */
+.sr-admin .sr-up-drop { border: 1px dashed var(--sr-line); padding: var(--sr-s4);
+  text-align: center; color: var(--sr-ink-mute); cursor: pointer; }
+.sr-admin .sr-up-drop.is-over { border-color: var(--sr-amber); color: var(--sr-ink); }
+.sr-admin .sr-up-queue { list-style: none; margin: var(--sr-s3) 0 0; padding: 0;
+  display: flex; flex-direction: column; gap: var(--sr-s2); }
+.sr-admin .sr-up-file { display: flex; flex-direction: column; gap: 4px;
+  font-size: var(--sr-text-sm); }
+.sr-admin .sr-up-file progress { width: 100%; height: 6px; }

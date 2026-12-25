@@ -23,6 +23,8 @@
         ${{ "%.0f" % (outstanding.cents / 100) }} is out across {{ outstanding.n }} invoice{{ "s" if outstanding.n != 1 }}.
       {% elif queue %}
         Nothing is booked and nothing is owed: today is a <span class="v4-sell">selling day</span>.
+      {% elif prospect_work.due_total %}
+        <b>{{ prospect_work.due_total }} prospect follow-up{{ "s are" if prospect_work.due_total != 1 else " is" }} due</b>{% if prospect_work.overdue_total %} ({{ prospect_work.overdue_total }} overdue){% endif %} — <span class="v4-sell">selling day</span>.
       {% else %}
         Inbox clear, nothing owed — a rare quiet morning.
       {% endif %}
@@ -99,7 +101,7 @@
 
   <div class="sr-deck-grid">
 
-    {# ═══ ON DECK — the one ranked queue: money → replies → shipping → booking #}
+    {# ═══ ON DECK — the one ranked queue: money → replies → prospects → shipping → booking #}
     <aside class="sr-ondeck" aria-label="On deck">
       <div class="sr-kickrow">
         <b class="sr-mono sr-mono--signal">On deck</b>
@@ -107,14 +109,15 @@
       </div>
       <div class="sr-ondeck-cards" data-deck-swipe>
         {% for c in on_deck %}
-        <div class="sr-deckcard sr-deckcard--{{ c.stock }}{% if loop.first %} is-top{% endif %}">
+        <div class="sr-deckcard sr-deckcard--{{ c.stock }}{% if loop.first %} is-top{% endif %}" data-deck-lane="{{ c.lane }}"{% if c.lane == "prospect" %} data-deck-readonly{% endif %}>
           <div class="sr-deckcard-head">
             <a class="sr-deckcard-title" href="{{ c.url }}">{{ c.title }}</a>
             {% if c.badge %}<span class="sr-deckcard-badge">{{ c.badge }}</span>{% endif %}
           </div>
-          {% if c.meta %}<small>{{ c.meta }}</small>{% endif %}
+          {% if c.meta %}<small class="sr-deckcard-meta">{{ c.meta }}</small>{% endif %}
+          {% if c.note %}<small class="sr-deckcard-note">{{ c.note }}</small>{% endif %}
           <div class="sr-deckcard-actions">
-            <a class="sr-deckcard-go" href="{{ c.url }}">{{ c.action }}</a>
+            <a class="sr-deckcard-go" href="{{ c.url }}"{% if c.lane == "prospect" %} aria-label="{{ c.action }} {{ c.title }}"{% endif %}>{{ c.action }}</a>
             {% if c.second %}<a class="sr-deckcard-2nd" href="{{ c.url }}">{{ c.second }}</a>{% endif %}
             {% if c.key %}
             <form method="post" action="/admin/home/nudge/dismiss" class="sr-deckcard-snooze">
@@ -133,11 +136,20 @@
          card at a time — swipe or the buttons; both stay hidden on desktop
          and without JS, where the deck remains the plain stacked list #}
       <div class="sr-decknav" data-deck-nav hidden>
-        <button type="button" class="sr-decknav-btn" data-deck-prev aria-label="Previous card">&larr; Back</button>
+        <button type="button" class="sr-decknav-btn" data-deck-prev aria-label="Back to the previous card">&larr; Back</button>
         <span class="sr-mono" data-deck-count aria-live="polite"></span>
         <button type="button" class="sr-decknav-btn" data-deck-next>Skip &rarr;</button>
       </div>
-      <p class="sr-swipehint sr-mono" data-deck-hint hidden>Swipe &larr; done &middot; swipe &rarr; snooze</p>
+      <p class="sr-swipehint sr-mono" data-deck-hint hidden>{% if on_deck and on_deck[0].lane == "prospect" %}Swipe or skip to browse &middot; open Review to record work{% else %}Swipe &larr; done &middot; swipe &rarr; snooze{% endif %}</p>
+
+      {% if prospect_work.due_total or prospect_work.held_total %}
+      <div class="sr-deck-prospects" aria-label="Prospect follow-ups summary">
+        {% if prospect_work.due_total %}
+        <a class="sr-deck-prospects-due" href="{{ prospect_work.due_url }}">{{ prospect_work.due_total }} due prospect{{ "s" if prospect_work.due_total != 1 }} &rarr;</a>
+        {% endif %}
+        <a class="sr-deck-prospects-held" href="{{ prospect_work.held_url }}">On hold ({{ prospect_work.held_total }})</a>
+      </div>
+      {% endif %}
 
       {# day strip — the week ahead, preflight on aerial shoots #}
       <div class="sr-daystrip">

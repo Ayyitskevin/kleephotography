@@ -1,0 +1,45 @@
+# The live site. Read README.md first: only one machine may run this against the real tunnel.
+name: mise
+services:
+  mise:
+    image: "mise:${MISE_COMMIT:?set MISE_COMMIT to the commit to run}"
+    pull_policy: never
+    user: "${MISE_UID:-1000}:${MISE_GID:-1000}"
+    environment:
+      MISE_TUNNEL: "${MISE_TUNNEL:-off}"
+    volumes:
+      - ./data:/opt/mise/data
+      # Read by app/config.py. Not env_file: Compose would rewrite any "$" in a password.
+      - { type: bind, source: ./mise.env, target: /opt/mise/.env, read_only: true, bind: { create_host_path: false } }
+      - ./tunnel:/run/tunnel:ro
+    # No ports: the public reaches the site only through the tunnel.
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 3g
+    pids_limit: 512
+    stop_grace_period: 30s
+    restart: unless-stopped
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+
+  # Nightly at 02:30 into ./backups. That is the same disk: copy it to another machine as well.
+  backup:
+    image: "mise:${MISE_COMMIT:?set MISE_COMMIT to the commit to run}"
+    pull_policy: never
+    user: "${MISE_UID:-1000}:${MISE_GID:-1000}"
+    entrypoint: [tini, --, python, /usr/local/lib/mise-backup.py]
+    healthcheck:
+      test: [CMD, python, /usr/local/lib/mise-backup.py, --check]
+      interval: 10m
+      start_period: 10m
+    volumes:
+      - ./data:/opt/mise/data
+      - ./backups:/backups
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    restart: unless-stopped
+    logging: { driver: json-file, options: { max-size: 1m, max-file: "3" } }

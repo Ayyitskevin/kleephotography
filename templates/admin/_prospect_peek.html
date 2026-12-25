@@ -1,0 +1,131 @@
+{# Quick-actions peek loaded on first open of a Kanban card's <details>.
+   Strictly read-only on GET; device links never record contact; Move form is the
+   keyboard & mobile equivalent of drag-and-drop and posts to /board-move. #}
+<div class="pb-peek-inner">
+  <div class="pb-peek-links">
+    <a class="sr-btn sr-btn--sm" href="/admin/studio/prospects/{{ card.id }}/board-log{{ board_query }}"
+       hx-get="/admin/studio/prospects/{{ card.id }}/board-log{{ board_query }}"
+       hx-target="#prospect-board-log" hx-swap="innerHTML">Log contact</a>
+  </div>
+  <p class="pb-peek-who">
+    <strong>{{ card.business }}</strong>{% if card.contact_name %} · {{ card.contact_name }}{% endif %}
+    <span class="sr-badge">{{ qualifications[card.qualification] }}</span>
+  </p>
+
+  {% if card.outreach.held %}
+  <p class="pb-peek-hold">
+    <svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-x"/></svg>
+    {{ card.outreach.label }} · Direct contact links hidden.
+  </p>
+  {% else %}
+  <div class="pb-peek-channels">
+    {% if card.email %}
+      {% if 'email' in card.outreach.blocked %}
+      <span class="pb-chan-blocked">Email excluded (<a href="/admin/studio/prospects/{{ card.id }}/outreach{{ board_query }}">preferences</a>)</span>
+      {% else %}
+      <a class="pb-chan-link" href="mailto:{{ card.email }}"><svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-mail"/></svg> Email</a>
+      {% endif %}
+    {% endif %}
+    {% if card.phone %}
+      {% if 'call' in card.outreach.blocked %}
+      <span class="pb-chan-blocked">Call excluded</span>
+      {% else %}
+      <a class="pb-chan-link" href="tel:{{ card.phone }}">Call</a>
+      {% endif %}
+      {% if 'sms' in card.outreach.blocked %}
+      <span class="pb-chan-blocked">Text excluded</span>
+      {% else %}
+      <a class="pb-chan-link" href="sms:{{ card.phone }}">Text</a>
+      {% endif %}
+    {% endif %}
+    {% if not card.email and not card.phone %}
+    <span class="muted">No email or phone recorded yet.</span>
+    {% endif %}
+  </div>
+  {% if card.email or card.phone %}
+  <p class="pb-peek-note muted">Device links open your mail or phone app. Nothing is recorded until you log it.</p>
+  {% endif %}
+  {% endif %}
+
+  <dl class="pb-peek-facts">
+    <div>
+      <dt>Last outgoing attempt</dt>
+      <dd>{{ card.last_attempt_on or 'None recorded' }}</dd>
+    </div>
+    <div>
+      <dt>Last reported response</dt>
+      <dd>{{ card.last_reply_on or 'None recorded' }}{% if card.latest_response_outcome == 'not_interested' %} (Not interested){% endif %}</dd>
+    </div>
+    <div>
+      <dt>Next action</dt>
+      <dd>
+        {% if card.task_id %}
+          {{ card.task_title }} · <time datetime="{{ card.due_date }}">{{ card.due_date }}</time>
+        {% else %}
+          No next action scheduled
+        {% endif %}
+      </dd>
+    </div>
+  </dl>
+
+  {% if not card.task_id and not card.outreach.held and card.lane not in ('closed', 'handed_off') %}
+  <form class="pb-peek-move"
+        method="post"
+        action="/admin/studio/prospects/{{ card.id }}/board-plan"
+        hx-post="/admin/studio/prospects/{{ card.id }}/board-plan"
+        hx-target="#prospect-board"
+        hx-swap="outerHTML">
+    <input type="hidden" name="operation_key" value="{{ plan_key }}">
+    <input type="hidden" name="q" value="{{ q }}">
+    <input type="hidden" name="specialty" value="{{ specialty }}">
+    <input type="hidden" name="show_held" value="{{ '1' if show_held else '' }}">
+    <label for="pb-plan-{{ card.id }}">Set a next step</label>
+    <input id="pb-plan-{{ card.id }}" name="title" maxlength="200" required
+           value="{{ {'research': 'Research this business', 'ready': 'Send the first pitch', 'engaged': 'Reply and suggest a time'}.get(card.lane, 'Follow up') }}">
+    <div class="pb-peek-move-row">
+      <select name="due_date" aria-label="When">
+        {% for label, day in next_dates %}
+        <option value="{{ day }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="sr-btn sr-btn--sm">Set</button>
+    </div>
+  </form>
+  {% endif %}
+
+  <form class="pb-peek-move"
+        method="post"
+        action="/admin/studio/prospects/{{ card.id }}/board-move"
+        hx-post="/admin/studio/prospects/{{ card.id }}/board-move"
+        hx-target="#prospect-board"
+        hx-swap="outerHTML">
+    <input type="hidden" name="expected" value="{{ card.qualification }}">
+    <input type="hidden" name="q" value="{{ q }}">
+    <input type="hidden" name="specialty" value="{{ specialty }}">
+    <input type="hidden" name="show_held" value="{{ '1' if show_held else '' }}">
+    <label for="pb-move-{{ card.id }}">Move on board</label>
+    <div class="pb-peek-move-row">
+      <select id="pb-move-{{ card.id }}" name="to">
+        {% for lane in all_lanes %}
+        <option value="{{ lane.key }}"{% if lane.key == card.lane %} selected{% endif %}>{{ lane.label }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="sr-btn sr-btn--sm">Move</button>
+    </div>
+  </form>
+
+  <div class="pb-peek-links">
+    <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/{{ card.id }}{{ board_query }}#prospect-activity">Open full record</a>
+    {% if card.can_draft %}
+    <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/{{ card.id }}/drafts" target="_blank" rel="noopener" title="Opens an editable draft starter; does not send">Prepare draft{% if card.draft_count %} ({{ card.draft_count }}){% endif %} <svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-external"/></svg></a>
+    {% else %}
+    <span class="pb-peek-note muted">Drafting unavailable while {{ 'on hold' if card.outreach.held else 'closed' }}.</span>
+    {% endif %}
+    {% if card.linked_project_id %}
+    <a class="sr-btn sr-btn--sm" href="/admin/studio/projects/{{ card.linked_project_id }}">Open linked project <svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-arrow-r"/></svg></a>
+    {% else %}
+    <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/{{ card.id }}/handoff{{ board_query }}">Start opportunity</a>
+    {% endif %}
+    <a class="pb-pref-link" href="/admin/studio/prospects/{{ card.id }}/outreach{{ board_query }}">Outreach preferences</a>
+  </div>
+</div>

@@ -61,7 +61,7 @@
     {% endif %}
   </figcaption>
   <details class="gd-manage">
-    <summary class="gd-gear" title="Manage this file">&#9881;</summary>
+    <summary class="gd-gear" aria-label="Manage {{ a.filename }}" title="Manage this file">&#9881;</summary>
     <div class="gd-manage-body">
       <p class="gd-manage-head">#{{ a.id }} · {{ a.kind }}{% if a.n_fav %} · &#9829; {{ a.n_fav }}{% endif %}</p>
       {% if not is_drop %}
@@ -69,7 +69,7 @@
             hx-post="/admin/galleries/{{ g.id }}/assets/{{ a.id }}/section"
             hx-target="#asset-{{ a.id }}" hx-swap="outerHTML">
         <span class="muted">Section</span>
-        <select name="section_id" data-autosubmit>
+        <select name="section_id" aria-label="Section for {{ a.filename }}" data-autosubmit>
           <option value="">(none)</option>
           {% for s in sections %}
           <option value="{{ s.id }}" {% if a.section_id == s.id %}selected{% endif %}>{{ s.name }}</option>
@@ -78,12 +78,12 @@
       </form>
       {% endif %}
       <div class="gd-mrow">
-        <input type="checkbox" name="asset_ids" value="{{ a.id }}" form="bulkform" title="Select for bulk move"> <span class="muted">bulk-select</span>
+        <input type="checkbox" name="asset_ids" value="{{ a.id }}" form="bulkform" aria-label="Select {{ a.filename }}" title="Select for bulk move"> <span class="muted">bulk-select</span>
         <form method="post" action="/admin/galleries/{{ g.id }}/assets/{{ a.id }}/move" class="inline"
               hx-post="/admin/galleries/{{ g.id }}/assets/{{ a.id }}/move"
               hx-target="#gd-masonry" hx-swap="outerHTML">
-          <button class="link" name="dir" value="left" title="Move earlier">&larr;</button>
-          <button class="link" name="dir" value="right" title="Move later">&rarr;</button>
+          <button class="link" name="dir" value="left" aria-label="Move earlier" title="Move earlier">&larr;</button>
+          <button class="link" name="dir" value="right" aria-label="Move later" title="Move later">&rarr;</button>
         </form>
       </div>
       {% if a.kind in ('photo', 'video') and not is_drop %}
@@ -106,7 +106,7 @@
             hx-post="/admin/galleries/{{ g.id }}/assets/{{ a.id }}/tag"
             hx-target="#asset-{{ a.id }}" hx-swap="outerHTML"
             title="Portfolio filter tag (visible on /portfolio)">
-        <input type="text" name="portfolio_tag" list="tag-suggestions" value="{{ a.portfolio_tag or '' }}" placeholder="tag…" style="width:8rem">
+        <input type="text" name="portfolio_tag" list="tag-suggestions" value="{{ a.portfolio_tag or '' }}" placeholder="tag…" aria-label="Portfolio tag for {{ a.filename }}" style="width:8rem">
         <button class="link">tag</button>
       </form>
       {% endif %}

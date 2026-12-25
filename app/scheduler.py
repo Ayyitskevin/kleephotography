@@ -32,7 +32,7 @@ from . import (
     scheduling,
     zip_cache,
 )
-from .admin import recurring
+from .admin import recurring, uploads
 
 log = logging.getLogger("mise.scheduler")
 
@@ -82,6 +82,10 @@ def _loop() -> None:
             zip_cache.sweep()
         except Exception:
             log.exception("zip cache sweep failed")
+        try:
+            uploads.sweep()
+        except Exception:
+            log.exception("staged upload sweep failed")
         try:
             scheduling.expire_pending_payments()
         except Exception:
