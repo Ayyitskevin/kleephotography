@@ -154,6 +154,24 @@ def _ctx_open_tasks(today_iso: str) -> list:
     return [r for r in rows if r["prospect_id"] not in held][:6]
 
 
+def reply_evidence(inq, *, replied: bool, draft: bool = False) -> str:
+    """Name what actually happened. An owner notification or a conversion is not a reply."""
+    if replied:
+        return "Reply recorded"
+    if draft:
+        return "Converted to a draft. No reply recorded."
+    if inq["converted_at"]:
+        return "Converted. No reply recorded."
+    status = inq["owner_email_status"]
+    if inq["owner_email_delivered_at"] or status == "delivered":
+        return "Owner notified. No reply recorded."
+    if status == "failed":
+        return "Owner notification failed. No reply recorded."
+    if status == "in_flight":
+        return "Owner notification is sending. No reply recorded."
+    return "No reply recorded."
+
+
 def _ctx_reply_queue() -> dict:
     """Reply queue (v4 dashboard) — open inquiries as actionable rows with an
     honest waiting age and a channel-appropriate second action. Oldest first
@@ -161,11 +179,23 @@ def _ctx_reply_queue() -> dict:
     the queue, so they must survive the LIMIT. The headline count is
     new_inquiries (all of them), never this six-row slice. No writes."""
     queue = []
-    for r in db.all_(
+    rows = db.all_(
         """SELECT * FROM inquiries
            WHERE converted_at IS NULL AND dismissed_at IS NULL
            ORDER BY created_at ASC LIMIT 6"""
-    ):
+    )
+    replied_ids = set()
+    if rows:
+        marks = ",".join("?" * len(rows))
+        replied_ids = {
+            r["inquiry_id"]
+            for r in db.all_(
+                f"""SELECT DISTINCT inquiry_id FROM messages
+                    WHERE direction='out' AND inquiry_id IN ({marks})""",
+                tuple(r["id"] for r in rows),
+            )
+        }
+    for r in rows:
         try:
             # inquiries.created_at is SQLite datetime('now') — UTC. Comparing it
             # against a naive local now subtracts the zone offset from every age,
@@ -197,6 +227,7 @@ def _ctx_reply_queue() -> dict:
                 "second": "Text back"
                 if is_sms
                 else ("Draft proposal" if r["kind"] == "booking" else "Book intro call"),
+                "evidence": reply_evidence(r, replied=r["id"] in replied_ids),
             }
         )
     return {"queue": queue, "oldest_wait_days": queue[0]["age_days"] if queue else 0}
@@ -608,7 +639,7 @@ def _ctx_on_deck(
             "reply",
             "pl",
             f"Reply to {q['name']}",
-            q["context"],
+            " · ".join(part for part in (q["context"], q["evidence"]) if part),
             f"/admin/inbox?sel={q['id']}",
             "Reply",
             badge=f"{q['age_days']}d",

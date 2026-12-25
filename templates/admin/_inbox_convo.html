@@ -14,6 +14,7 @@
           <span class="ib-chan" style="color: {{ active.ch_color }}; background: {{ active.ch_bg }};">{{ active.ch_label }}</span>
         </div>
         <p class="ib-convo-sub">{{ active.sub }}</p>
+        <p class="ib-reply-evidence">{{ active.reply_evidence }}</p>
       </div>
       <span class="ib-convo-when">received<br><b>{{ active.created_at | localtime }}</b></span>
     </div>
@@ -44,7 +45,6 @@
       <form method="post" action="/admin/inbox/{{ active.id }}/reply" class="ib-reply-form"
             hx-post="/admin/inbox/{{ active.id }}/reply" hx-target="#ib-convo" hx-swap="outerHTML">
         <input type="hidden" name="tab" value="{{ tab }}">
-        {% if active.is_replied %}<p class="ib-reply-sent">✓ You've replied to this inquiry — send another below.</p>{% endif %}
         {% if email_ok and sms_ok %}
         <div class="ib-reply-chans">
           <label class="ib-reply-chan">

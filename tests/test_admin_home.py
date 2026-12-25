@@ -163,7 +163,7 @@ _ROW_KEYS = {
         "cover_id",
         "n_assets",
     },
-    "queue": {"id", "name", "initials", "age_days", "context", "second"},
+    "queue": {"id", "name", "initials", "age_days", "context", "second", "evidence"},
     "revenue_months": {"label", "cents", "pct", "current"},
     "pipeline": {"key", "label", "n", "projects"},
     "next_steps": {"tone", "key", "text", "url"},
