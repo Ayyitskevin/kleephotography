@@ -130,8 +130,12 @@
           window.miseToast(textEl.textContent.trim(), "warn");
         }
       }
+    } else if (target.id === "prospect-board-log") {
+      clearMovingState();
+      openLog();
     } else if (target.id === "prospect-board") {
       clearMovingState();
+      closeLog();
       var alertHost = document.getElementById("prospect-board-alert");
       if (alertHost) alertHost.innerHTML = "";
       /* After an outerHTML swap, htmx 1.9 passes the detached old element as detail.target;
@@ -140,7 +144,9 @@
       if (liveBoard) {
         var statusEl = liveBoard.querySelector("[data-swap-focus]");
         if (statusEl && statusEl.focus) {
-          statusEl.focus({ preventScroll: false });
+          /* Keep Kevin's place in a long column; the toast carries the message there. */
+          statusEl.focus({ preventScroll: true });
+          if (window.miseToast) window.miseToast(statusEl.textContent.trim(), "ok");
         } else if (liveBoard.focus) {
           liveBoard.focus({ preventScroll: false });
         }
@@ -148,10 +154,52 @@
     }
   });
 
+  /* The log form arrives as an open <dialog>. Reopen it as a modal so it keeps the
+     page behind it in place, traps focus and closes on Escape. */
+  function openLog() {
+    var dialog = document.querySelector("[data-pb-log]");
+    if (!dialog || !dialog.showModal) return;
+    dialog.removeAttribute("open");
+    dialog.showModal();
+    var focus = dialog.querySelector("[data-pb-log-error]") || dialog.querySelector("[data-pb-log-focus]");
+    if (focus) focus.focus();
+  }
+
+  function closeLog() {
+    var host = document.getElementById("prospect-board-log");
+    if (!host) return;
+    var dialog = host.querySelector("[data-pb-log]");
+    if (dialog && dialog.close) dialog.close();
+    host.innerHTML = "";
+  }
+
+  /* "They said no" closes the prospect, so a suggested next step would be refused. */
+  document.addEventListener("change", function (ev) {
+    var select = ev.target;
+    if (!select || !select.matches || !select.matches("[data-pb-log-happened]")) return;
+    var option = select.options[select.selectedIndex];
+    if (!option || !option.closest("[data-pb-log-no]")) return;
+    var due = select.form.querySelector("[data-pb-log-due]");
+    if (due) due.value = "";
+  });
+
+  var filters = document.querySelector("[data-pb-filters]");
+  if (filters && window.matchMedia && window.matchMedia("(max-width: 650px)").matches &&
+      !filters.hasAttribute("data-active")) {
+    filters.removeAttribute("open");
+  }
+  openLog();
+
   document.addEventListener("htmx:responseError", function () { clearMovingState(); });
   document.addEventListener("htmx:sendError", function () { clearMovingState(); });
 
   document.addEventListener("click", function (ev) {
+    var cancel = ev.target && ev.target.closest ? ev.target.closest("[data-pb-log-cancel]") : null;
+    if (cancel) {
+      ev.preventDefault();
+      closeLog();
+      return;
+    }
     var dismiss = ev.target && ev.target.closest ? ev.target.closest("[data-pb-alert-dismiss]") : null;
     if (!dismiss) return;
     var host = document.getElementById("prospect-board-alert");

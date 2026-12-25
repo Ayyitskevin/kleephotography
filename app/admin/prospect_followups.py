@@ -259,33 +259,13 @@ def schedule_followup(
 ):
     values = {"title": title.strip(), "due_date": due_date.strip(), "operation_key": operation_key}
     try:
-        title = rules.clean_text(values["title"], "an action title", 200, required=True)
-        due_date = rules.date_value(values["due_date"], "due date")
-        operation_key = rules.operation_key(operation_key)
-        digest = rules.command_digest(
-            {"prospect_id": prospect_id, "title": title, "due_date": due_date}
+        commands.schedule_followup(
+            prospect_id,
+            title=values["title"],
+            due_date=values["due_date"],
+            operation_key=operation_key,
+            today=studio_mod._today().isoformat(),
         )
-        with db.tx() as con:
-            commands.require_prospect(con, prospect_id)
-            previous = con.execute(
-                "SELECT * FROM tasks WHERE schedule_key=?", (operation_key,)
-            ).fetchone()
-            if previous:
-                if previous["prospect_id"] != prospect_id or previous["schedule_digest"] != digest:
-                    raise rules.ActivityError(
-                        "This operation key already belongs to another saved action. Review the current record.",
-                        409,
-                    )
-                return prospect_context.redirect_to_prospect(prospect_id, request)
-            commands.insert_followup(
-                con,
-                prospect_id,
-                title=title,
-                due_date=due_date,
-                operation_key=operation_key,
-                digest=digest,
-                today=studio_mod._today().isoformat(),
-            )
     except rules.ActivityError as error:
         return _error(request, prospect_id, values, "schedule", error)
     except sqlite3.IntegrityError:

@@ -1,6 +1,7 @@
 """Sales writes with explicit transaction ownership; no HTTP routes or providers.
 
-``change_followup`` and ``move_prospect_on_board`` own their standalone transactions.
+``change_followup``, ``schedule_followup``, ``log_board_contact`` and
+``move_prospect_on_board`` own their standalone transactions.
 ``apply_task_change`` joins its caller's existing transaction, keeping contact/handoff
 writes and audit atomic. Callers still own authentication, signed input verification
 and presentation.
@@ -153,6 +154,37 @@ def insert_followup(con, prospect_id, *, title, due_date, operation_key, digest,
     return task_id
 
 
+def schedule_followup(prospect_id, *, title, due_date, operation_key, today):
+    """Validate and commit one next action. An exact retry changes nothing."""
+    title = rules.clean_text(title, "an action title", 200, required=True)
+    due_date = rules.date_value(due_date, "due date")
+    operation_key = rules.operation_key(operation_key)
+    digest = rules.command_digest(
+        {"prospect_id": prospect_id, "title": title, "due_date": due_date}
+    )
+    with db.tx() as con:
+        require_prospect(con, prospect_id)
+        previous = con.execute(
+            "SELECT * FROM tasks WHERE schedule_key=?", (operation_key,)
+        ).fetchone()
+        if previous:
+            if previous["prospect_id"] != prospect_id or previous["schedule_digest"] != digest:
+                raise rules.ActivityError(
+                    "This operation key already belongs to another saved action. Review the current record.",
+                    409,
+                )
+            return
+        insert_followup(
+            con,
+            prospect_id,
+            title=title,
+            due_date=due_date,
+            operation_key=operation_key,
+            digest=digest,
+            today=today,
+        )
+
+
 def change_followup(prospect_id, task_id, *, action, version, note, due_date=""):
     """Validate and commit one explicit task change with its audit record.
 
@@ -178,6 +210,160 @@ def _board_action_link(prospect_id: int, action: str, facts: dict) -> tuple[str,
     if action == "project" and facts.get("linked_project_id"):
         return "Open linked project", f"/admin/studio/projects/{facts['linked_project_id']}"
     return "Open prospect", base
+
+
+def _board_facts(con, prospect) -> dict:
+    """The facts that decide a prospect's lane, read on the caller's connection."""
+    prospect_id = prospect["id"]
+    handoff = con.execute(
+        "SELECT project_id FROM prospect_handoffs WHERE prospect_id=?", (prospect_id,)
+    ).fetchone()
+    last_attempt = con.execute(
+        "SELECT MAX(occurred_on) AS d FROM prospect_contact_events "
+        "WHERE prospect_id=? AND direction='out'",
+        (prospect_id,),
+    ).fetchone()
+    latest_resp = con.execute(
+        "SELECT outcome FROM prospect_contact_events "
+        "WHERE prospect_id=? AND outcome IN ('conversation','reply_received','not_interested') "
+        "ORDER BY occurred_on DESC, id DESC LIMIT 1",
+        (prospect_id,),
+    ).fetchone()
+    return {
+        "id": prospect_id,
+        "qualification": prospect["qualification"],
+        "linked_project_id": handoff["project_id"] if handoff else None,
+        "last_attempt_on": last_attempt["d"] if last_attempt else None,
+        "latest_response_outcome": latest_resp["outcome"] if latest_resp else None,
+    }
+
+
+def _pending_title(con, prospect_id) -> str:
+    row = con.execute(
+        "SELECT title FROM tasks WHERE prospect_id=? AND done=0 AND canceled_at IS NULL",
+        (prospect_id,),
+    ).fetchone()
+    return row["title"] if row else ""
+
+
+def log_board_contact(
+    prospect_id: int,
+    *,
+    operation_key: str,
+    happened: str,
+    occurred_on: str,
+    notes: str,
+    task_choice: str,
+    task_id: str,
+    version: str,
+    next_title: str,
+    next_due: str,
+    today: str,
+) -> dict:
+    """Record one contact and settle the next step in a single transaction.
+
+    ``task_choice`` is "keep", "done" or "done_next" when an action is pending and
+    "none" otherwise. The contact is history, so holds and excluded channels never
+    block it; they only block planning a new step. Any refusal rolls back
+    everything, so the same key can be submitted again after a correction.
+    """
+    operation_key = rules.operation_key(operation_key)
+    choice = rules.BOARD_LOG_CHOICES.get(happened)
+    if choice is None:
+        raise rules.ActivityError("Choose what happened.")
+    fields = {k: choice[k] for k in ("channel", "direction", "outcome")}
+    occurred_on, notes = rules.contact_values(
+        *fields.values(), occurred_on.strip(), notes, today=today
+    )
+    if task_choice not in {"none", "keep", "done", "done_next"}:
+        raise rules.ActivityError("Choose what to do with the current next step.")
+    linked_task = parsed_version = None
+    completes = task_choice in {"done", "done_next"}
+    if completes:
+        linked_task = rules.positive_id(task_id, "action identity")
+        parsed_version, _, _ = rules.task_change_values("complete", version, choice["label"], "")
+    title = due = ""
+    if task_choice in {"none", "done_next"} and next_due.strip():
+        title = rules.clean_text(next_title, "a next step", 200, required=True)
+        due = rules.date_value(next_due.strip(), "next step date")
+    elif task_choice == "done_next":
+        raise rules.ActivityError("Choose when the next step is due.")
+    digest = rules.command_digest(
+        {
+            "prospect_id": prospect_id,
+            **fields,
+            "occurred_on": occurred_on,
+            "notes": notes,
+            "task_choice": task_choice,
+            "task_id": linked_task,
+            "version": parsed_version,
+            "next_title": title,
+            "next_due": due,
+        }
+    )
+    with db.tx() as con:
+        prospect = con.execute("SELECT * FROM prospects WHERE id=?", (prospect_id,)).fetchone()
+        if prospect is None:
+            raise rules.ActivityError("Prospect not found.", 404)
+        held = bool(outreach.for_prospect(con, prospect_id, today)["held"])
+        # The receipt comes first: after a successful save the lane has already changed.
+        previous = con.execute(
+            "SELECT * FROM prospect_contact_events WHERE operation_key=?", (operation_key,)
+        ).fetchone()
+        if previous and (
+            previous["prospect_id"] != prospect_id or previous["request_digest"] != digest
+        ):
+            raise rules.ActivityError(
+                "This form was already saved with different entries. Reload the board to see the current record.",
+                409,
+            )
+        if not previous:
+            if completes:
+                apply_task_change(
+                    con,
+                    prospect_id,
+                    linked_task,
+                    parsed_version,
+                    "complete",
+                    choice["label"],
+                    allow_retry=False,
+                )
+            insert_contact(
+                con,
+                prospect_id,
+                operation_key=operation_key,
+                digest=digest,
+                **fields,
+                occurred_on=occurred_on,
+                notes=notes,
+                task_id=linked_task,
+                task_action="complete" if completes else "keep",
+            )
+        lane = rules.lane_for(_board_facts(con, prospect), held=held)
+        if not previous and due:
+            if due < today:
+                raise rules.ActivityError("The next step cannot be in the past.")
+            if lane == "closed":
+                raise rules.ActivityError(
+                    "This leaves the prospect closed, so a next step cannot be added. Set the next step to none and save again.",
+                    409,
+                )
+            insert_followup(
+                con,
+                prospect_id,
+                title=title,
+                due_date=due,
+                operation_key=operation_key,
+                digest=digest,
+                today=today,
+            )
+        return {
+            "business": prospect["business"],
+            "to_lane": lane,
+            "next_title": title,
+            "next_due": due,
+            "open_task": _pending_title(con, prospect_id) if lane == "closed" else "",
+        }
 
 
 def move_prospect_on_board(
@@ -213,28 +399,7 @@ def move_prospect_on_board(
         if prospect is None:
             raise rules.ActivityError("Prospect not found.", 404)
 
-        handoff = con.execute(
-            "SELECT project_id FROM prospect_handoffs WHERE prospect_id=?", (prospect_id,)
-        ).fetchone()
-        last_attempt = con.execute(
-            "SELECT MAX(occurred_on) AS d FROM prospect_contact_events "
-            "WHERE prospect_id=? AND direction='out'",
-            (prospect_id,),
-        ).fetchone()
-        latest_resp = con.execute(
-            "SELECT outcome FROM prospect_contact_events "
-            "WHERE prospect_id=? AND outcome IN ('conversation','reply_received','not_interested') "
-            "ORDER BY occurred_on DESC, id DESC LIMIT 1",
-            (prospect_id,),
-        ).fetchone()
-
-        facts = {
-            "id": prospect["id"],
-            "qualification": prospect["qualification"],
-            "linked_project_id": handoff["project_id"] if handoff else None,
-            "last_attempt_on": last_attempt["d"] if last_attempt else None,
-            "latest_response_outcome": latest_resp["outcome"] if latest_resp else None,
-        }
+        facts = _board_facts(con, prospect)
         policy = outreach.for_prospect(con, prospect_id, today)
         held = bool(policy["held"])
         from_lane = rules.lane_for(facts, held=held)
@@ -245,7 +410,11 @@ def move_prospect_on_board(
         if plan["kind"] == "refuse":
             label, href = _board_action_link(prospect_id, plan["action"], facts)
             raise rules.BoardMoveRefused(
-                plan["reason"], action_label=label, action_href=href, status=409
+                plan["reason"],
+                action_label=label,
+                action_href=href,
+                status=409,
+                opens_log=rules.log_can_land(target_lane, facts, held=held, today=today),
             )
 
         if plan["kind"] == "noop":
@@ -300,4 +469,5 @@ def move_prospect_on_board(
             "from_lane": from_lane,
             "to_lane": to_lane,
             "reopen": bool(plan.get("reopen")),
+            "open_task": _pending_title(con, prospect_id) if to_lane == "closed" else "",
         }

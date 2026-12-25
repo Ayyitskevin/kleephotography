@@ -771,3 +771,37 @@ full local gates, non-author review and GitHub-hosted browser/axe evidence at it
 head; those later checks are not claimed by this focused result. Existing provider
 mocks and dependency deprecation warnings remain. No deployment, sending, schema,
 payment or booking change is included.
+
+## Outbound sales board: working from it
+
+`/admin/studio/prospects/board` places each prospect in a lane from recorded facts.
+This slice lets the day's outbound work happen there. No migration, no sending.
+
+**One status line per card.** A closed list in `rules.card_attention`, first match
+wins: linked, closed or held; the pending step and how late it is; then who moved last.
+A reply is always named, even when a step is scheduled. "Moved last" is the newest
+contact by date, then ID. After seven days without an answer or a next step the line
+changes from Waiting to Quiet. That is wording only: nothing closes or moves by itself.
+Each lane is ordered by the same line, and the longest-quiet prospects rise first among
+those with no next step.
+
+**What happened?** Dropping or moving a card onto Outreach sent or In conversation
+opens a short form, if a contact could put the card there. Log contact in Quick actions
+opens the same form on any card, which is how second and third tries are recorded. One
+pick supplies channel, direction and outcome; rarer combinations stay on the full record.
+One transaction saves the contact, optionally completes the pending step, and optionally
+schedules the next one. A pending step that is due has no preselected answer.
+
+- The form key is checked first, so an exact retry is safe after the lane, day or hold
+  changed. The same key with different entries is refused.
+- Next-step dates are resolved when the form opens and posted as dates.
+- A hold or excluded channel never blocks recording contact; a hold blocks planning a
+  new step. The refusal keeps every entry, and saving again without a next step works.
+- A contact that closes the prospect cannot also schedule a next step.
+- The saved message names the lane the facts produced, which may differ from the drop.
+- If the pending step changed in another tab, nothing is saved. The form comes back with
+  the current step and asks again.
+
+Quick actions can also set a next step when none is pending. Closing a prospect that
+still has one names it. "Review all due" counts what guided review will show, which
+ignores the specialty filter. Without script, the form opens on the board page.

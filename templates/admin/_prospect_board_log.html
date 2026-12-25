@@ -1,0 +1,76 @@
+{# "What happened?" — one save records the contact and settles the next step.
+   Opened by a drop or Move onto Outreach sent / In conversation, and by Log contact on
+   any card. Script turns it into a modal; without script it is an open section. #}
+{% if board_log %}
+{% set v = board_log.entry %}
+{% set card = board_log.card %}
+<dialog class="sr-dialog pb-log" open aria-labelledby="pb-log-title" data-pb-log>
+  <form method="post" action="/admin/studio/prospects/{{ card.id }}/board-log"
+        hx-post="/admin/studio/prospects/{{ card.id }}/board-log"
+        hx-target="#prospect-board" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]">
+    <h2 id="pb-log-title" tabindex="-1" data-pb-log-focus>What happened with {{ card.business }}?</h2>
+    {% if board_log.error %}
+    <p class="sr-error" role="alert" tabindex="-1" data-pb-log-error>{{ board_log.error }}</p>
+    {% endif %}
+    {% if card.outreach.held %}
+    <p class="pb-log-note">{{ card.outreach.label }}. You can still record contact that already happened.</p>
+    {% elif card.outreach.blocked %}
+    <p class="pb-log-note">Excluded for new outreach: {{ card.outreach.blocked|join(', ') }}.</p>
+    {% endif %}
+    <input type="hidden" name="operation_key" value="{{ v.operation_key }}">
+    <input type="hidden" name="task_id" value="{{ v.task_id }}">
+    <input type="hidden" name="version" value="{{ v.version }}">
+    <input type="hidden" name="q" value="{{ board_log.filters.q }}">
+    <input type="hidden" name="specialty" value="{{ board_log.filters.specialty }}">
+    <input type="hidden" name="show_held" value="{{ '1' if board_log.filters.show_held else '' }}">
+
+    <div class="pb-log-row">
+      <label class="pb-log-field"><span>What happened</span>
+        <select name="happened" required data-pb-log-happened>
+          <option value="">Choose one</option>
+          {% for group, choices in board_log.groups %}
+          <optgroup label="{{ group }}"{% if group == 'They said no' %} data-pb-log-no{% endif %}>
+            {% for choice in choices %}
+            <option value="{{ choice[0] }}"{% if v.happened == choice[0] %} selected{% endif %}>{{ choice[1] }}</option>
+            {% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select></label>
+      <label class="pb-log-field"><span>Date</span>
+        <input type="date" name="occurred_on" value="{{ v.occurred_on }}" max="{{ board_log.today }}" required></label>
+    </div>
+    <label class="pb-log-field"><span>Notes, if useful</span>
+      <textarea name="notes" rows="2" maxlength="4000">{{ v.notes }}</textarea></label>
+
+    {% if board_log.pending %}
+    <fieldset class="pb-log-task">
+      <legend>Current next step: {{ card.task_title or 'no longer open' }}{% if card.due_date %}, due {{ card.due_date }}{% endif %}</legend>
+      <label><input type="radio" name="task_choice" value="keep" required{% if v.task_choice == 'keep' %} checked{% endif %}> Keep it</label>
+      {% if board_log.plannable %}
+      <label><input type="radio" name="task_choice" value="done_next" required{% if v.task_choice == 'done_next' %} checked{% endif %}> Done, set the next one below</label>
+      {% endif %}
+      <label><input type="radio" name="task_choice" value="done" required{% if v.task_choice == 'done' %} checked{% endif %}> Done, nothing next</label>
+    </fieldset>
+    {% else %}
+    <input type="hidden" name="task_choice" value="none">
+    {% endif %}
+    {% if board_log.dates %}
+    <div class="pb-log-row" data-pb-log-next>
+      <label class="pb-log-field"><span>Next step</span>
+        <input name="next_title" value="{{ v.next_title }}" maxlength="200"></label>
+      <label class="pb-log-field"><span>When</span>
+        <select name="next_due" data-pb-log-due>
+          <option value="">No next step</option>
+          {% for label, day in board_log.dates %}
+          <option value="{{ day }}"{% if v.next_due == day %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select></label>
+    </div>
+    {% endif %}
+    <div class="pb-log-actions">
+      <a class="sr-btn sr-btn--ghost" href="/admin/studio/prospects/board" data-pb-log-cancel>Cancel</a>
+      <button type="submit" class="sr-btn">Save</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
