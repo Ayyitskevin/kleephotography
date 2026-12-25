@@ -22,6 +22,7 @@ from . import (
     config,
     csrf,
     db,
+    features,
     jobs,
     ops_monitor,
     ratelimit,
@@ -146,6 +147,9 @@ def build_csp_policy() -> str:
     from and exfiltrate to — a standing hole for a feature that was not even
     running. The allowance now follows the flag that actually turns it on."""
     plausible = " https://plausible.io" if config.PLAUSIBLE_DOMAIN else ""
+    # Chromium applies form-action to the redirect after a form post too, so a Pay
+    # button that posts here and is sent on to Stripe needs Stripe's host listed.
+    checkout = " https://checkout.stripe.com" if features.stripe_enabled() else ""
     return "; ".join(
         (
             "default-src 'self'",
@@ -153,7 +157,7 @@ def build_csp_policy() -> str:
             "object-src 'none'",
             "frame-ancestors 'none'",
             "frame-src 'none'",
-            "form-action 'self'",
+            "form-action 'self'" + checkout,
             "img-src 'self' data: blob:",
             "media-src 'self'",
             "font-src 'self'",

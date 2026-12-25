@@ -416,6 +416,21 @@ def test_csp_header(client):
 
 
 @pytest.mark.integration
+def test_csp_lets_a_pay_button_reach_stripe_only_when_stripe_is_on(monkeypatch):
+    # Pay posts to this site, which answers with a redirect to Stripe. Chromium holds
+    # that redirect to form-action as well, so without the host the click did nothing.
+    from app.main import build_csp_policy
+
+    def form_action():
+        return next(d for d in build_csp_policy().split("; ") if d.startswith("form-action "))
+
+    monkeypatch.setattr(config, "STRIPE_SECRET_KEY", "")
+    assert form_action() == "form-action 'self'"
+    monkeypatch.setattr(config, "STRIPE_SECRET_KEY", "sk_test_x")  # pragma: allowlist secret
+    assert form_action() == "form-action 'self' https://checkout.stripe.com"
+
+
+@pytest.mark.integration
 def test_csp_nonce_fresh_and_matches_markup(client):
     import re
 
