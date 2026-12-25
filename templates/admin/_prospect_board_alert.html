@@ -1,0 +1,15 @@
+{# Inline refusal banner for fact-gated or stale outbound board moves. #}
+{% if board_alert %}
+<div class="pb-alert" role="alert" tabindex="-1" data-pb-alert>
+  <div class="pb-alert-body">
+    <svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-warning"/></svg>
+    <p>{{ board_alert.message }}</p>
+  </div>
+  <div class="pb-alert-actions">
+    {% if board_alert.action_href and board_alert.action_label %}
+    <a class="sr-btn sr-btn--sm" href="{{ board_alert.action_href }}">{{ board_alert.action_label }} <svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-arrow-r"/></svg></a>
+    {% endif %}
+    <button type="button" class="sr-btn sr-btn--ghost sr-btn--sm" data-pb-alert-dismiss>Dismiss</button>
+  </div>
+</div>
+{% endif %}
