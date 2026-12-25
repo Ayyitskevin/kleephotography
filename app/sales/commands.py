@@ -77,6 +77,82 @@ def apply_task_change(
     )
 
 
+def insert_contact(
+    con,
+    prospect_id,
+    *,
+    operation_key,
+    digest,
+    channel,
+    direction,
+    outcome,
+    occurred_on,
+    notes,
+    task_id=None,
+    task_action="keep",
+):
+    """Append one validated contact and its audit on the caller's open transaction."""
+    event_id = con.execute(
+        "INSERT INTO prospect_contact_events (prospect_id,operation_key,request_digest,channel,direction,outcome,occurred_on,notes,task_id,task_action) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (
+            prospect_id,
+            operation_key,
+            digest,
+            channel,
+            direction,
+            outcome,
+            occurred_on,
+            notes,
+            task_id,
+            task_action,
+        ),
+    ).lastrowid
+    audit.log(
+        con,
+        "prospect_contact",
+        event_id,
+        "record",
+        diff={
+            "prospect_id": prospect_id,
+            "channel": channel,
+            "direction": direction,
+            "outcome": outcome,
+            "occurred_on": occurred_on,
+            "notes": notes,
+            "provenance": "manual",
+            "task_id": task_id,
+            "task_action": task_action,
+        },
+    )
+    return event_id
+
+
+def insert_followup(con, prospect_id, *, title, due_date, operation_key, digest, today):
+    """Schedule the one pending next action on the caller's open transaction."""
+    policy = outreach.for_prospect(con, prospect_id, today)
+    if reason := outreach.blocked_reason(policy):
+        raise rules.ActivityError(reason, 409)
+    if con.execute(
+        "SELECT 1 FROM tasks WHERE prospect_id=? AND done=0 AND canceled_at IS NULL",
+        (prospect_id,),
+    ).fetchone():
+        raise rules.ActivityError(
+            "This prospect already has a next action. Review or reschedule it first.", 409
+        )
+    task_id = con.execute(
+        "INSERT INTO tasks (title,due_date,prospect_id,schedule_key,schedule_digest) VALUES (?,?,?,?,?)",
+        (title, due_date, prospect_id, operation_key, digest),
+    ).lastrowid
+    audit.log(
+        con,
+        "prospect_task",
+        task_id,
+        "schedule",
+        diff={"prospect_id": prospect_id, "title": title, "due_date": due_date},
+    )
+    return task_id
+
+
 def change_followup(prospect_id, task_id, *, action, version, note, due_date=""):
     """Validate and commit one explicit task change with its audit record.
 

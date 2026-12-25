@@ -170,6 +170,26 @@ def task_change_values(action, version, note, due_date):
     return parsed_version, note, due_date
 
 
+def contact_values(channel, direction, outcome, occurred_on, notes, *, today):
+    """Validate one reported contact. Shared by the prospect page and the board."""
+    if channel not in CHANNELS or direction not in DIRECTIONS or outcome not in OUTCOMES:
+        raise ActivityError("Choose a listed channel, direction, and outcome.")
+    if (direction == "in" and outcome in {"attempted", "no_answer", "voicemail", "sent"}) or (
+        direction == "out" and outcome == "reply_received"
+    ):
+        raise ActivityError("That outcome does not match the contact direction.")
+    if outcome in {"no_answer", "voicemail"} and channel != "call":
+        raise ActivityError("No answer and left voicemail apply to phone calls.")
+    if outcome == "sent" and channel not in {"email", "sms"}:
+        raise ActivityError("Manually sent applies to email or text messages.")
+    occurred_on = date_value(occurred_on, "contact date")
+    if occurred_on > today:
+        raise ActivityError(
+            "Contact history cannot be dated in the future. Schedule a next action instead."
+        )
+    return occurred_on, clean_text(notes, "contact notes", 4000)
+
+
 def days_since(date_str: str | None, today: str) -> int | None:
     """Whole studio calendar days between an ISO YYYY-MM-DD date and today."""
     if not date_str or not today:
