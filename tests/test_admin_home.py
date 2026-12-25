@@ -13,13 +13,14 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from app import config, db
+from app import config, db, ratelimit
 from app.admin import home_context, prospect_followups, studio
 from app.main import app
 
 
 @pytest.fixture
 def admin_client():
+    ratelimit._hits.clear()
     with TestClient(app) as client:
         response = client.post(
             "/admin/login",
