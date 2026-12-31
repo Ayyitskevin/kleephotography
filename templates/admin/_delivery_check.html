@@ -29,6 +29,8 @@
     <a class="sr-btn" href="/admin/galleries/{{ d.gallery.id }}">Open the bench &rarr;</a>
     <a class="sr-btn sr-btn--ghost" href="{{ base_url }}/g/{{ d.gallery.slug }}" target="_blank" rel="noopener">Preview as client</a>
   </div>
+  {% elif p.gallery_id %}
+  <p class="muted">Check the primary gallery link before sharing.</p>
   {% else %}
   <p class="muted">No gallery linked yet — create one in the library, then link
     it in project settings; the delivery checklist lands here.</p>

@@ -1,0 +1,61 @@
+.admin-shell .sr-outbound {
+  --rule: 1px solid var(--sr-line-strong, var(--line));
+  margin: 1.25rem 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: .875rem;
+}
+.sr-outbound, #outbound-detail { scroll-margin-top: 6rem; }
+.admin-shell .sr-outbound :is(h2, h3, p, ol) { margin: 0; }
+.admin-shell .sr-outbound :is(h2, h3) { font-size: 1rem; }
+.admin-shell .sr-outbound a {
+  color: var(--sr-ink, var(--ink));
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.admin-shell .sr-outbound a:is(:hover, :focus-visible, [aria-current]) {
+  color: var(--sr-ok, var(--ink));
+  text-decoration-thickness: 2px;
+}
+.sr-outbound-head, .sr-outbound-channels, .sr-outbound-channels > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+}
+.sr-outbound-head { justify-content: space-between; }
+.sr-outbound-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 1rem 0;
+  border-block: var(--rule);
+}
+.admin-shell .sr-outbound-metrics a { display: grid; gap: .375rem; padding: 1rem; text-decoration: none; }
+.sr-outbound-metrics a + a { border-left: var(--rule); }
+.sr-outbound-metrics a > :first-child { text-decoration: underline; text-underline-offset: .2em; }
+.sr-outbound-metrics strong { font: 500 2rem/1.2 var(--sr-mono, monospace); }
+.admin-shell .sr-outbound-metrics a > :last-child,
+.admin-shell .sr-outbound p { color: var(--sr-ink-soft, var(--ink)); font-size: .8125rem; }
+.sr-outbound-channels { gap: .625rem 2rem; margin-bottom: 1rem; }
+.sr-outbound-channels > div { gap: .25rem .75rem; }
+.sr-outbound-channels a { padding-block: .3rem; }
+#outbound-detail { margin-top: 1rem; padding-top: 1rem; border-top: var(--rule); }
+.admin-shell .sr-outbound ol { padding: 0; margin-block: .625rem; }
+.sr-outbound li {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr 1fr 1fr;
+  gap: .5rem 1rem;
+  border-top: var(--rule);
+  padding: .75rem 0;
+}
+@media (max-width: 750px) {
+  .sr-outbound-metrics, .sr-outbound li { grid-template-columns: minmax(0, 1fr); }
+  .admin-shell .sr-outbound-metrics a {
+    padding: .75rem 0;
+    grid-template-columns: minmax(2.5rem, auto) 1fr;
+    gap: .25rem .75rem;
+  }
+  .sr-outbound-metrics a + a { border-left: 0; border-top: var(--rule); }
+  .sr-outbound-metrics strong { grid-area: 1 / 1 / 3 / 2; align-self: center; }
+  .sr-outbound-channels strong { flex-basis: 100%; }
+}

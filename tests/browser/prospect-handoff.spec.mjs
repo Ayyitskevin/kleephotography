@@ -120,9 +120,18 @@ test('draft copy, manual contact and new opportunity return to the changed revie
   await page.goto(`${root}/${origin}`);
   await expect(page.locator('.sr-followup-history > summary')).toContainText('1 contact record · 1 action');
   await page.locator('.sr-followup-history > summary').click();
-  const actions = page.getByRole('region', { name: 'Action history', exact: true });
-  await expect(actions.getByText('Completed', { exact: true })).toHaveCount(1);
+  const history = page.getByRole('region', { name: 'Prospect history' });
+  await expect(history.getByText('Completed', { exact: true })).toHaveCount(1);
+  await expect(history.getByRole('link', { name: title, exact: true })).toHaveAttribute('href', projectURL);
+  await expect(history.getByRole('listitem')).toHaveCount(3);
   await expect(page.getByText('Synthetic reply already received: interested in menu photography.', { exact: true })).toHaveCount(1);
+  const research = page.getByRole('textbox', { name: 'Research notes', exact: true });
+  await research.fill('Unsaved research for this lead');
+  await history.getByRole('link', { name: 'Handoff', exact: true }).click();
+  await expect(history.getByRole('listitem')).toHaveCount(1);
+  await expect(history.getByRole('link', { name: title, exact: true })).toHaveAttribute('href', projectURL);
+  await expect(research).toHaveValue('Unsaved research for this lead');
+  await scan(page, info, 'prospect-history-handoff');
 });
 
 test('existing client and project retain context through validation and stale review recovery', async ({ page, context }, info) => {

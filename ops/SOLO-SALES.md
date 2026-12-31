@@ -704,8 +704,7 @@ The proposed [sales workbench build specification](SALES-WORKBENCH-SPEC.md)
 expands the next work into review navigation/handoff, history, internal notes,
 Home commitments and outbound reporting. It records current behavior separately
 from planned features, with explicit data, retry, policy and acceptance contracts.
-S1 and the S2 candidate are implemented above/below; continue with S3 unified history after S2 review and merge, one
-slice per PR. The original specification PR #168 changed documentation only.
+See [Reading prospect history](#reading-prospect-history) for S3 and [Outbound reports](#outbound-reports) for S6. The original specification PR #168 changed documentation only.
 
 Specification review (12 November 2026): reconciled current behavior against main
 `0c9a8f0` and the source tables/routes, checked 46 local Markdown links, and ran
@@ -771,3 +770,76 @@ full local gates, non-author review and GitHub-hosted browser/axe evidence at it
 head; those later checks are not claimed by this focused result. Existing provider
 mocks and dependency deprecation warnings remain. No deployment, sending, schema,
 payment or booking change is included.
+
+## Outbound sales board: working from it
+
+`/admin/studio/prospects/board` places each prospect in a lane from recorded facts.
+This slice lets the day's outbound work happen there. No migration, no sending.
+
+**One status line per card.** A closed list in `rules.card_attention`, first match
+wins: linked, closed or held; the pending step and how late it is; then who moved last.
+A reply is always named, even when a step is scheduled. "Moved last" is the newest
+contact by date, then ID. After seven days without an answer or a next step the line
+changes from Waiting to Quiet. That is wording only: nothing closes or moves by itself.
+Each lane is ordered by the same line, and the longest-quiet prospects rise first among
+those with no next step.
+
+**What happened?** Dropping or moving a card onto Outreach sent or In conversation
+opens a short form, if a contact could put the card there. Log contact in Quick actions
+opens the same form on any card, which is how second and third tries are recorded. One
+pick supplies channel, direction and outcome; rarer combinations stay on the full record.
+One transaction saves the contact, optionally completes the pending step, and optionally
+schedules the next one. A pending step that is due has no preselected answer.
+
+- The form key is checked first, so an exact retry is safe after the lane, day or hold
+  changed. The same key with different entries is refused.
+- Next-step dates are resolved when the form opens and posted as dates.
+- A hold or excluded channel never blocks recording contact; a hold blocks planning a
+  new step. The refusal keeps every entry, and saving again without a next step works.
+- A contact that closes the prospect cannot also schedule a next step.
+- The saved message names the lane the facts produced, which may differ from the drop.
+- Keep it and Done, nothing next refuse a new next step instead of dropping it.
+- Finishing a step that changed in another tab saves nothing. The form comes back with the
+  current step and asks again. Keep it does not depend on the step, so it still saves.
+
+Quick actions can also set a next step when none is pending. Closing a prospect that
+still has one names it. "Review all due" counts what guided review will show, which
+ignores the specialty filter. Without script, the form opens on the board page.
+
+## Reading prospect history
+
+Open **History** on a prospect or during guided review. Choose **Contact** to narrow
+the list to a channel, **Task** to see follow-up changes or **Handoff** to open the
+linked project. **All** restores the full timeline. Filtering never posts a form.
+With HTMX enabled, the history updates in place. Save edits before following a
+full-page link when JavaScript is off.
+
+The newest 50 entries appear first, ordered by the time they were recorded.
+Use **Older entries** to continue or **Newest entries** to refresh. A call entered
+today for last week appears near the top. **Happened on** shows the call date,
+which still determines the last attempt and reply summaries.
+
+Each contact and handoff appears once. The action count covers distinct tasks.
+A single task can have several recorded changes. Only recorded task changes
+appear in history, so a pending action can be visible above it without a
+corresponding scheduling entry. Nothing here sends a message or marks work done.
+
+## Outbound reports
+
+Open **Reports → Outbound** and select the period at the top. Choose a count or
+a channel to see the underlying records. Use **Older** and **Newer** for more
+than 25 entries. Open a business to review its history.
+
+- **Outgoing contacts** counts manual attempts on the day they happened. A call
+  and an email to the same prospect count twice and reach one distinct prospect.
+  This measures recorded activity. It cannot verify delivery.
+- **Inbound responses** counts incoming replies, conversations and “Not interested”.
+  The channel belongs to the response. A phone reply to an email appears under phone.
+- **Reviewed handoffs** counts explicit links made in the studio’s local calendar
+  period. Two prospects can lead to one project. Open the project to check its
+  status. The source comes from the handoff snapshot and stays unknown if absent.
+  Use **View financials** for money. This report assigns no revenue to outreach.
+
+**Today** always shows current eligible due tasks and held prospects, even when
+viewing last year. Follow either link to the corresponding Daily follow-ups queue.
+Reading the report leaves tasks, contacts and projects unchanged.

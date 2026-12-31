@@ -1,0 +1,31 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Review client · Mise{% endblock %}
+{% block topbar %}
+<header class="admin-topbar pgtop">
+  <div class="pgtop-lead"><h1>Choose the client</h1><p class="pgtop-sub">Inquiry from {{ inquiry.name }}</p></div>
+  <div class="pgtop-actions"><a class="pgtop-link" href="/admin/inbox?sel={{ inquiry.id }}">Back to inquiry</a></div>
+</header>
+{% endblock %}
+{% block admin_body %}
+<main class="admin-main">
+  <section class="panel sr-card">
+    <h2>{{ inquiry.business or inquiry.name }}</h2>
+    <p>{{ inquiry.name }} · {{ inquiry.email or "No email" }} · {{ inquiry.phone or "No phone" }}</p>
+    <p>These records share contact details. Check who is booking before continuing. Existing client details stay unchanged.</p>
+    <form method="post" action="/admin/studio/inquiries/{{ inquiry.id }}/{{ action }}">
+      <input type="hidden" name="return_to" value="{{ return_to }}">
+      <input type="hidden" name="review_key" value="{{ review_key }}">
+      <fieldset>
+        <legend>Match this inquiry</legend>
+        {% for c in matches %}
+        <p><label><input type="radio" name="client_choice" value="{{ c.id }}" required>
+          {{ c.name }}{% if c.company %} · {{ c.company }}{% endif %} · {{ c.email or "No email" }} · {{ c.phone or "No phone" }} ({{ c.reason }})</label>
+          <a href="/admin/studio/clients/{{ c.id }}" target="_blank" rel="noopener">View client #{{ c.id }}</a></p>
+        {% endfor %}
+        <p><label><input type="radio" name="client_choice" value="new" required> Create a separate client</label></p>
+      </fieldset>
+      <p><button class="sr-btn" type="submit">{{ "Draft quote" if action == "quote" else "Convert inquiry" }}</button></p>
+    </form>
+  </section>
+</main>
+{% endblock %}

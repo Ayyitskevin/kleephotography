@@ -4,6 +4,8 @@ no dead progress-bar rules (FABLE-IMPROVEMENT-PLAN §3c D-8)."""
 
 from __future__ import annotations
 
+from contextlib import closing
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -16,7 +18,10 @@ PAGES = ["/", "/portraits", "/real-estate", "/food-beverage", "/about", "/servic
 
 @pytest.fixture
 def client():
-    with TestClient(app) as c:
+    # These GETs only check markup and CSS. Entering the app lifespan starts
+    # queued jobs that can outlive this fixture and follow the next test's DB_PATH.
+    # Close the HTTP client without running startup or shutdown workers.
+    with closing(TestClient(app)) as c:
         yield c
 
 

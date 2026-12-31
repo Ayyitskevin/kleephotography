@@ -1,7 +1,6 @@
 """Dated prospect work and manual contact history. No provider or Inbox effects."""
 
 import datetime as dt
-import json
 import sqlite3
 import uuid
 from contextlib import closing, nullcontext
@@ -10,9 +9,9 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse
 
-from .. import audit, db, outreach, security
+from .. import db, outreach, security
 from ..render import templates
-from ..sales import commands, rules
+from ..sales import commands, history, rules
 from . import prospect_context
 from . import studio as studio_mod
 
@@ -33,39 +32,13 @@ def _options() -> dict:
 
 
 def detail_context(prospect_id: int) -> dict:
-    tasks = [
-        dict(row)
-        for row in db.all_(
-            "SELECT * FROM tasks WHERE prospect_id=? ORDER BY id DESC", (prospect_id,)
-        )
-    ]
-    by_id = {task["id"]: task for task in tasks}
-    for task in tasks:
-        task["changes"] = []
-    for row in db.all_(
-        "SELECT a.action, a.created_at, a.diff_json, a.entity_id FROM audit_log a "
-        "JOIN tasks t ON t.id=a.entity_id "
-        "WHERE a.entity_type='prospect_task' AND t.prospect_id=? ORDER BY a.id DESC",
-        (prospect_id,),
-    ):
-        # Another tab may create a task between these read-only projections.
-        if row["entity_id"] not in by_id:
-            continue
-        by_id[row["entity_id"]]["changes"].append(
-            {
-                "action": row["action"],
-                "created_at": row["created_at"],
-                "diff": json.loads(row["diff_json"]) if row["diff_json"] else {},
-            }
-        )
-    contacts = [
-        dict(row)
-        for row in db.all_(
-            "SELECT * FROM prospect_contact_events WHERE prospect_id=? "
-            "ORDER BY occurred_on DESC, id DESC",
-            (prospect_id,),
-        )
-    ]
+    # Contact summaries use the date it happened, regardless of which page of
+    # recorded activity the operator is viewing.
+    latest = (
+        "SELECT occurred_on, channel, outcome FROM prospect_contact_events "
+        "WHERE prospect_id=? AND direction=? "
+    )
+    order = " ORDER BY occurred_on DESC, id DESC LIMIT 1"
     prospect = db.one("SELECT * FROM prospects WHERE id=?", (prospect_id,))
     return {
         **_options(),
@@ -78,20 +51,59 @@ def detail_context(prospect_id: int) -> dict:
             "JOIN projects p ON p.id=h.project_id WHERE h.prospect_id=?",
             (prospect_id,),
         ),
-        "pending_task": next((t for t in tasks if not t["done"] and not t["canceled_at"]), None),
-        "followup_history": tasks,
-        "contact_events": contacts,
-        "last_attempt": next((c for c in contacts if c["direction"] == "out"), None),
-        "last_reply": next(
-            (
-                c
-                for c in contacts
-                if c["direction"] == "in" and c["outcome"] in rules.REPLY_OUTCOMES
-            ),
-            None,
+        "pending_task": db.one(
+            "SELECT * FROM tasks WHERE prospect_id=? AND done=0 AND canceled_at IS NULL",
+            (prospect_id,),
+        ),
+        "last_attempt": db.one(latest + order, (prospect_id, "out")),
+        "last_reply": db.one(
+            latest + "AND outcome IN (?,?,?)" + order,
+            (prospect_id, "in", *rules.REPLY_OUTCOMES),
         ),
         "schedule_operation_key": str(uuid.uuid4()),
         "contact_operation_key": str(uuid.uuid4()),
+    }
+
+
+def history_context(request, prospect_id, *, review_query=""):
+    """Build only local GET links. Keep history options out of all write forms."""
+    params = request.query_params
+    page = history.page(
+        prospect_id,
+        kind=params.get("history", "all"),
+        channel=params.get("history_channel", ""),
+        before=params.get("history_before", ""),
+    )
+    root = "/admin/studio/prospects"
+    if review_query:
+        base = f"{root}/review-work{review_query}&prospect_id={prospect_id}&"
+    else:
+        context = prospect_context.review_context(request) or prospect_context.board_context(
+            request
+        )
+        query = context.get("review_query") or context.get("board_query", "")
+        base = f"{root}/{prospect_id}{query}" + ("&" if query else "?")
+
+    def link(kind, channel="", before=""):
+        options = {"history": kind}
+        if channel:
+            options["history_channel"] = channel
+        if before:
+            options["history_before"] = before
+        return base + urlencode(options) + "#prospect-history"
+
+    kind, channel = page["kind"], page["channel"]
+    return {
+        **page,
+        "expanded": any(k in params for k in ("history", "history_channel", "history_before")),
+        "filters": [(key, label, link(key)) for key, label in history.KINDS.items()],
+        "channels": [
+            (key, label, link("contact", key))
+            for key, label in {"": "All channels", **rules.CHANNELS}.items()
+        ],
+        "all_url": link("all"),
+        "newest_url": link(kind, channel),
+        "older_url": link(kind, channel, page["older"]) if page["older"] else None,
     }
 
 
@@ -114,8 +126,8 @@ def _error(request, prospect_id, values, kind, error):
     )
 
 
-def _queue_rows(filter, q, *, connection=None):
-    today = studio_mod._today().isoformat()
+def _queue_rows(filter, q, *, connection=None, today=None):
+    today = studio_mod._today().isoformat() if today is None else today
     predicates = {
         "due": "t.id IS NOT NULL AND t.due_date <= ?",
         "upcoming": "t.id IS NOT NULL AND t.due_date > ?",
@@ -221,6 +233,15 @@ def review_work(request: Request, review: str = "due", q: str = "", prospect_id:
         # An absent selection has no live position. Require an explicit next step.
         next_id = ids[0]
     query = "?" + urlencode({"review": review, "q": q})
+    headers = {"Cache-Control": "no-store"}
+    if position is not None:
+        context["history"] = history_context(request, selected, review_query=query)
+    elif request.headers.get("HX-Target") == "prospect-history" and selected is not None:
+        # A hold or completion removed this record during filtering. Replace the
+        # whole review so stale work forms do not remain active.
+        headers["HX-Redirect"] = (
+            f"/admin/studio/prospects/review-work{query}&prospect_id={selected}"
+        )
     return templates.TemplateResponse(
         request,
         "admin/prospect_review.html",
@@ -245,7 +266,7 @@ def review_work(request: Request, review: str = "due", q: str = "", prospect_id:
             "total": len(ids),
             "position": position + 1 if position is not None else None,
         },
-        headers={"Cache-Control": "no-store"},
+        headers=headers,
     )
 
 
@@ -259,45 +280,13 @@ def schedule_followup(
 ):
     values = {"title": title.strip(), "due_date": due_date.strip(), "operation_key": operation_key}
     try:
-        title = rules.clean_text(values["title"], "an action title", 200, required=True)
-        due_date = rules.date_value(values["due_date"], "due date")
-        operation_key = rules.operation_key(operation_key)
-        digest = rules.command_digest(
-            {"prospect_id": prospect_id, "title": title, "due_date": due_date}
+        commands.schedule_followup(
+            prospect_id,
+            title=values["title"],
+            due_date=values["due_date"],
+            operation_key=operation_key,
+            today=studio_mod._today().isoformat(),
         )
-        with db.tx() as con:
-            commands.require_prospect(con, prospect_id)
-            previous = con.execute(
-                "SELECT * FROM tasks WHERE schedule_key=?", (operation_key,)
-            ).fetchone()
-            if previous:
-                if previous["prospect_id"] != prospect_id or previous["schedule_digest"] != digest:
-                    raise rules.ActivityError(
-                        "This operation key already belongs to another saved action. Review the current record.",
-                        409,
-                    )
-                return prospect_context.redirect_to_prospect(prospect_id, request)
-            policy = outreach.for_prospect(con, prospect_id, studio_mod._today().isoformat())
-            if reason := outreach.blocked_reason(policy):
-                raise rules.ActivityError(reason, 409)
-            if con.execute(
-                "SELECT 1 FROM tasks WHERE prospect_id=? AND done=0 AND canceled_at IS NULL",
-                (prospect_id,),
-            ).fetchone():
-                raise rules.ActivityError(
-                    "This prospect already has a next action. Review or reschedule it first.", 409
-                )
-            task_id = con.execute(
-                "INSERT INTO tasks (title,due_date,prospect_id,schedule_key,schedule_digest) VALUES (?,?,?,?,?)",
-                (title, due_date, prospect_id, operation_key, digest),
-            ).lastrowid
-            audit.log(
-                con,
-                "prospect_task",
-                task_id,
-                "schedule",
-                diff={"prospect_id": prospect_id, "title": title, "due_date": due_date},
-            )
     except rules.ActivityError as error:
         return _error(request, prospect_id, values, "schedule", error)
     except sqlite3.IntegrityError:
@@ -376,26 +365,14 @@ def record_contact(
     }
     try:
         rules.operation_key(operation_key)
-        if (
-            channel not in rules.CHANNELS
-            or direction not in rules.DIRECTIONS
-            or outcome not in rules.OUTCOMES
-        ):
-            raise rules.ActivityError("Choose a listed channel, direction, and outcome.")
-        if (direction == "in" and outcome in {"attempted", "no_answer", "voicemail", "sent"}) or (
-            direction == "out" and outcome == "reply_received"
-        ):
-            raise rules.ActivityError("That outcome does not match the contact direction.")
-        if outcome in {"no_answer", "voicemail"} and channel != "call":
-            raise rules.ActivityError("No answer and left voicemail apply to phone calls.")
-        if outcome == "sent" and channel not in {"email", "sms"}:
-            raise rules.ActivityError("Manually sent applies to email or text messages.")
-        occurred_on = rules.date_value(values["occurred_on"], "contact date")
-        if occurred_on > studio_mod._today().isoformat():
-            raise rules.ActivityError(
-                "Contact history cannot be dated in the future. Schedule a next action instead."
-            )
-        notes = rules.clean_text(values["notes"], "contact notes", 4000)
+        occurred_on, notes = rules.contact_values(
+            channel,
+            direction,
+            outcome,
+            values["occurred_on"],
+            values["notes"],
+            today=studio_mod._today().isoformat(),
+        )
         if task_action not in {"keep", "complete", "reschedule"}:
             raise rules.ActivityError("Choose keep, complete, or reschedule for the next action.")
         linked_task, parsed_version, clean_note, clean_date = None, None, "", ""
@@ -442,37 +419,18 @@ def record_contact(
                     clean_date,
                     allow_retry=False,
                 )
-            event_id = con.execute(
-                "INSERT INTO prospect_contact_events (prospect_id,operation_key,request_digest,channel,direction,outcome,occurred_on,notes,task_id,task_action) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                (
-                    prospect_id,
-                    operation_key,
-                    digest,
-                    channel,
-                    direction,
-                    outcome,
-                    occurred_on,
-                    notes,
-                    linked_task,
-                    task_action,
-                ),
-            ).lastrowid
-            audit.log(
+            commands.insert_contact(
                 con,
-                "prospect_contact",
-                event_id,
-                "record",
-                diff={
-                    "prospect_id": prospect_id,
-                    "channel": channel,
-                    "direction": direction,
-                    "outcome": outcome,
-                    "occurred_on": occurred_on,
-                    "notes": notes,
-                    "provenance": "manual",
-                    "task_id": linked_task,
-                    "task_action": task_action,
-                },
+                prospect_id,
+                operation_key=operation_key,
+                digest=digest,
+                channel=channel,
+                direction=direction,
+                outcome=outcome,
+                occurred_on=occurred_on,
+                notes=notes,
+                task_id=linked_task,
+                task_action=task_action,
             )
     except rules.ActivityError as error:
         return _error(request, prospect_id, values, "contact", error)

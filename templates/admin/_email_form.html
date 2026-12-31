@@ -1,7 +1,13 @@
 <h2>Email to client</h2>
 {% set email_tpls = email_template_options(d, p, email_link) %}
-<form method="post" action="{{ email_action }}" class="stack-form" style="max-width:680px"
+<form {% if compose is defined %}id="gallery-email" {% endif %}method="post" action="{{ email_action }}" class="stack-form" style="max-width:680px"
       data-confirm="Send this email to {to}?">
+  {% if compose is defined %}
+  <input type="hidden" name="submission_id" value="{{ compose.submission_id }}">
+  {% if compose.latest %}
+  <label><input type="checkbox" name="reviewed" value="yes" required> I reviewed the last attempt and want to send another email.</label>
+  {% endif %}
+  {% endif %}
   {% if email_tpls %}
   <label>Load a template
     <select id="email-tpl-pick">

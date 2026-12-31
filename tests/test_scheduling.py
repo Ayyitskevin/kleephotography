@@ -243,7 +243,7 @@ def test_book_rejects_google_busy_slot(monkeypatch):
     with _event(slug="unit-book-busy", day=day) as et:
         with pytest.raises(scheduling.SlotTaken):
             scheduling.book(et, "2026-02-05 14:00:00", "Ada", "ada@example.com", "", "", "UTC")
-        bid, _token = scheduling.book(
+        bid, _token, _jobs = scheduling.book(
             et, "2026-02-05 15:00:00", "Ada", "ada@example.com", "", "", "UTC"
         )
         assert bid
@@ -298,7 +298,7 @@ def test_reschedule_availability_excludes_only_original_booking(monkeypatch):
                 exclude_id=old_id,
             )
 
-        new_id, _token = scheduling.book(
+        new_id, _token, _jobs = scheduling.book(
             et,
             "2026-02-02 15:00:00",
             "Ada",
@@ -393,7 +393,7 @@ def test_reschedule_atomically_preserves_owned_state_and_updates_local_dates(mon
                 ),
             )
 
-            new_id, _token = scheduling.book(
+            new_id, _token, _jobs = scheduling.book(
                 et,
                 "2026-02-03 01:00:00",
                 "Ignored replacement name",
@@ -776,7 +776,7 @@ def test_concurrent_distinct_reschedules_claim_the_target_once(monkeypatch):
 
         def attempt(original_id):
             try:
-                new_id, _token = scheduling.book(
+                new_id, _token, _jobs = scheduling.book(
                     et,
                     "2026-02-02 16:00:00",
                     "Ada",

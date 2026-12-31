@@ -13,6 +13,7 @@ from .. import (
     audit,
     config,
     db,
+    gallery_mail,
     jobs,
     mailer,
     platekit,
@@ -494,6 +495,7 @@ def gallery_detail(request: Request, gallery_id: int):
             "client": client,
             "base_url": config.BASE_URL,
             "portal_favs": portal_favs,
+            "compose": gallery_mail.composer(g),
             "argus_enabled": argus_analyze.is_enabled(),
             "argus_url": config.ARGUS_URL,
             "plutus_enabled": plutus_recommend.is_enabled(),
@@ -642,19 +644,6 @@ def plutus_recommend_now(gallery_id: int):
     return redirect_local(f"/admin/galleries/{gallery_id}")
 
 
-# Project statuses that pre-date 'delivered' on the studio pipeline. Sending
-# the "Final edits delivered" email auto-advances any of these → 'project_closed';
-# already-'project_closed' or 'archived' states are left alone (idempotent).
-_PRE_DELIVERED_STATUSES = (
-    "inquiry_received",
-    "consultation_call",
-    "proposal_sent",
-    "contract_signed",
-    "retainer_paid",
-    "session_planning",
-)
-
-
 @router.post("/galleries/{gallery_id}/email")
 def email_gallery(
     gallery_id: int,
@@ -662,6 +651,8 @@ def email_gallery(
     subject: str = Form(...),
     message: str = Form(...),
     email_kind: str = Form("delivery"),
+    submission_id: str = Form(""),
+    reviewed: str = Form(""),
 ):
     g = get_gallery(gallery_id)
     if not g["published"]:
@@ -673,31 +664,11 @@ def email_gallery(
     to, subject = to.strip(), subject.strip()
     if not to or not subject:
         raise HTTPException(status_code=400, detail="to and subject required")
-    try:
-        mailer.send(to, subject, message)
-    except Exception:
-        log.exception("delivery email failed for gallery %s", gallery_id)
-        raise HTTPException(status_code=502, detail="SMTP send failed — check logs")
-    db.run(
-        """INSERT INTO emails_log (project_id, doc_kind, doc_id, to_email, subject)
-              VALUES (?,?,?,?,?)""",
-        (g["project_id"], "other", gallery_id, to, subject),
+    gallery_mail.send(
+        gallery_id, email_kind, to, subject, message, submission_id, reviewed == "yes"
     )
     log.info("delivery email sent for gallery %s (kind=%s)", gallery_id, email_kind)
-    # Auto-advance the linked project on the final hand-off email.
-    if email_kind == "final" and g["project_id"]:
-        p = db.one("SELECT status FROM projects WHERE id=?", (g["project_id"],))
-        if p and p["status"] in _PRE_DELIVERED_STATUSES:
-            db.run(
-                "UPDATE projects SET status='project_closed', "
-                "stage_changed_at=datetime('now') WHERE id=?",
-                (g["project_id"],),
-            )
-            log.info(
-                "project %s auto-advanced to 'project_closed' via final email (was %s)",
-                g["project_id"],
-                p["status"],
-            )
+    # One gallery may cover only part of a shoot. Stage changes belong in Studio.
     return redirect_local(f"/admin/galleries/{gallery_id}")
 
 

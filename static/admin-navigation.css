@@ -49,6 +49,7 @@
    away with the page because two rows of it would cover half a small screen. */
 @media (max-width: 860px) {
   .admin-shell .pgtop { position: relative; top: auto; flex-wrap: wrap; row-gap: .85rem; }
+  .admin-shell .admin-topbar.dash-top { position: static; }
   .admin-shell .pgtop-lead { flex: 1 1 100%; min-width: 0; flex-wrap: wrap; }
   .admin-shell .pgtop-actions { flex: 1 1 100%; flex-wrap: wrap; margin-left: 0; min-width: 0; }
   .admin-shell .sr-bench-keys { display: none; } /* keyboard shortcuts */

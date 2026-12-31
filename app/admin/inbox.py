@@ -18,15 +18,16 @@ from fastapi.responses import HTMLResponse
 from .. import config, db, inquiry_notify, mailer, notion_sync, security, sms
 from ..redirects import redirect_local
 from ..render import templates
+from ..sales import replies
+from . import studio
 
 log = logging.getLogger("mise.admin.inbox")
 router = APIRouter(prefix="/admin/inbox", dependencies=[Depends(security.require_admin)])
 
-_TABS = ["all", "bookings", "archived"]
-
 # tab → (WHERE, ORDER BY). Fixed SQL fragments keyed by an allowlisted tab; the
 # dict lookup IS the gate — an unknown tab can't reach the query (falls to "all").
 _INBOX_FILTERS = {
+    "review": replies.REVIEW,
     "all": ("converted_at IS NULL AND dismissed_at IS NULL", "ORDER BY created_at DESC"),
     "bookings": (
         "converted_at IS NULL AND dismissed_at IS NULL AND kind='booking'",
@@ -86,7 +87,7 @@ def _stage(inq) -> dict:
 
 def _thread_row(inq, active_id):
     av = _AVATARS[inq["id"] % len(_AVATARS)]
-    msg = (inq["message"] or "").strip().replace("\n", " ")
+    msg = (inq["last_body"] or inq["message"] or "").strip().replace("\n", " ")
     service = (inq["service"] or "").strip()
     return {
         "id": inq["id"],
@@ -94,11 +95,11 @@ def _thread_row(inq, active_id):
         "initials": _initials(inq["business"] or inq["name"]),
         "av_bg": av[0],
         "av_color": av[1],
-        "time": inq["created_at"],
+        "time": inq["last_at"] or inq["created_at"],
         "preview": msg or "(no message)",
         "service": service or None,
         "active": inq["id"] == active_id,
-        "unread": not inq["emailed"] and not inq["converted_at"] and not inq["dismissed_at"],
+        "unread": bool(inq["needs_review"]),
         **_channel(inq),
     }
 
@@ -149,7 +150,7 @@ def _notion_job_for(inquiry_id: int) -> dict | None:
     return dict(row) if row else None
 
 
-def _integration_health(inq) -> dict:
+def _integration_health(inq, *, needs_review: bool = False) -> dict:
     """Owner-facing integration signals — email notify, Notion mirror, recovery.
 
     Computed from real columns/jobs only. Does not invent green checks: dormant
@@ -258,7 +259,7 @@ def _integration_health(inq) -> dict:
         next_action = "Dismiss Notion orphan after manual cleanup — stamp already kept (no relink)."
     elif notion["state"] == "bad":
         next_action = "Reply to the lead, then retry the failed Notion job on Jobs."
-    elif not inq["emailed"] and inq["email"]:
+    elif needs_review and inq["email"]:
         next_action = "Reply from this thread (or your mail client), then convert or dismiss."
     else:
         next_action = "Convert to quote/client, or dismiss if not a fit."
@@ -275,32 +276,32 @@ def _integration_health(inq) -> dict:
 
 
 def _thread(inq) -> list[dict]:
-    """Chronological conversation bubbles. The `messages` table is the source of
-    truth; an inquiry with no rows yet (every legacy web-form lead) synthesizes a
-    single inbound bubble from its first message so it still reads as a thread."""
+    """Keep the original web form visible. Phone imports already have a bubble."""
     rows = db.all_(
         """SELECT direction, channel, body, created_at FROM messages
-                      WHERE inquiry_id=? ORDER BY created_at, id""",
+           WHERE inquiry_id=? ORDER BY created_at, id""",
         (inq["id"],),
     )
-    if rows:
-        return [
-            {
-                "mine": r["direction"] == "out",
-                "channel": r["channel"],
-                "body": r["body"],
-                "time": r["created_at"],
-            }
-            for r in rows
-        ]
-    return [
+    messages = [
         {
-            "mine": False,
-            "channel": inq["kind"] if inq["kind"] in ("sms", "call") else "email",
-            "body": inq["message"],
-            "time": inq["created_at"],
+            "mine": r["direction"] == "out",
+            "channel": r["channel"],
+            "body": r["body"],
+            "time": r["created_at"],
         }
+        for r in rows
     ]
+    if not rows or inq["kind"] not in ("sms", "call"):
+        messages.insert(
+            0,
+            {
+                "mine": False,
+                "channel": inq["kind"] if inq["kind"] in ("sms", "call") else "email",
+                "body": inq["message"],
+                "time": inq["created_at"],
+            },
+        )
+    return messages
 
 
 def _active_ctx(inq) -> dict:
@@ -310,13 +311,13 @@ def _active_ctx(inq) -> dict:
     # the "Open converted record" button to it so Kevin lands on the quote he just
     # made, not the parent project. Falls back to project/client for the other
     # convert paths, which spawn no proposal.
-    proposal_id = None
+    proposal = None
     if inq["converted_project_id"]:
-        row = db.one(
-            "SELECT id FROM proposals WHERE project_id=? ORDER BY id DESC LIMIT 1",
+        proposal = db.one(
+            "SELECT id, status FROM proposals WHERE project_id=? ORDER BY id DESC LIMIT 1",
             (inq["converted_project_id"],),
         )
-        proposal_id = row["id"] if row else None
+    proposal_id = proposal["id"] if proposal else None
     return {
         "id": inq["id"],
         "name": inq["business"] or inq["name"] or "Unknown",
@@ -334,7 +335,11 @@ def _active_ctx(inq) -> dict:
         "converted_client_id": inq["converted_client_id"],
         "is_converted": bool(inq["converted_at"]),
         "is_dismissed": bool(inq["dismissed_at"]),
-        "is_replied": bool(inq["emailed"]),
+        "is_replied": inq["reply_state"] == "answered",
+        "waiting_since": inq["waiting_since"] if inq["needs_review"] else None,
+        "reply_evidence": replies.reply_evidence(
+            inq, draft=bool(proposal and proposal["status"] == "draft")
+        ),
         "reply_subject": _reply_subject(inq),
         # Composer defaults to whichever channel the lead arrived on, and only
         # offers a channel the contact can actually receive on.
@@ -346,7 +351,7 @@ def _active_ctx(inq) -> dict:
         "sub": (inq["email"] or inq["phone"] or "")
         + (" · booking request" if inq["kind"] == "booking" else ""),
         "details": _detail_rows(inq),
-        "health": _integration_health(inq),
+        "health": _integration_health(inq, needs_review=bool(inq["needs_review"])),
         **_channel(inq),
         **_stage(inq),
     }
@@ -363,39 +368,37 @@ def _inbox_ctx(request: Request, tab: str, sel: int | None, offset: int = 0) -> 
     pager is what keeps those two from diverging once a tab outgrows one page.
     A POST fork carries no offset — it doesn't need one, because the thread it
     re-renders is fetched by id below whichever page it lives on."""
-    if tab not in _TABS:
+    if tab not in _INBOX_FILTERS:
         tab = "all"
     where, order = _INBOX_FILTERS[tab]
     offset = max(0, offset)
     page_size = 100
+    today = studio._today().isoformat()
     rows = db.all_(
-        f"SELECT * FROM inquiries WHERE {where} {order} LIMIT ? OFFSET ?", (page_size, offset)
+        replies.THREADS + f"SELECT * FROM threads WHERE {where} {order} LIMIT ? OFFSET ?",
+        (today, page_size, offset),
     )
 
-    counts = {
-        "all": db.one(
-            "SELECT COUNT(*) n FROM inquiries WHERE converted_at IS NULL AND dismissed_at IS NULL"
-        )["n"],
-        "bookings": db.one(
-            "SELECT COUNT(*) n FROM inquiries WHERE converted_at IS NULL "
-            "AND dismissed_at IS NULL AND kind='booking'"
-        )["n"],
-        "archived": db.one(
-            "SELECT COUNT(*) n FROM inquiries "
-            "WHERE converted_at IS NOT NULL OR dismissed_at IS NOT NULL"
-        )["n"],
-    }
+    # The same predicates drive the tabs and badges, including off-page threads.
+    fields = ", ".join(
+        f'COUNT(*) FILTER (WHERE {clause}) AS "{key}"'
+        for key, (clause, _) in _INBOX_FILTERS.items()
+    )
+    counts = dict(db.one(replies.THREADS + f"SELECT {fields} FROM threads", (today,)))
 
     active = None
     if rows:
         chosen = next((r for r in rows if r["id"] == sel), None)
         if chosen is None and sel is not None:
-            chosen = db.one(f"SELECT * FROM inquiries WHERE id=? AND ({where})", (sel,))
+            chosen = db.one(
+                replies.THREADS + f"SELECT * FROM threads WHERE id=? AND ({where})", (today, sel)
+            )
             if chosen is not None:
                 rows = [chosen, *rows[: page_size - 1]]
-        if chosen is None:
+        if chosen is None and (sel is None or tab != "review"):
             chosen = rows[0]
-        active = _active_ctx(chosen)
+        if chosen is not None:
+            active = _active_ctx(chosen)
 
     return {
         "tab": tab,
@@ -497,12 +500,20 @@ def reply(
         )
         log.info("inbox reply sent for inquiry %s", inquiry_id)
 
+    if tab == "review":
+        # A successful send removes this thread from Review. Keep the operator
+        # on the original conversation instead of selecting the next client.
+        destination = "archived" if inq["converted_at"] or inq["dismissed_at"] else "all"
+        url = f"/admin/inbox?tab={destination}&sel={inquiry_id}"
+        if request.headers.get("hx-request") == "true":
+            return HTMLResponse(headers={"HX-Redirect": url})
+        return redirect_local(url)
     if request.headers.get("hx-request") == "true":
         # HTMX fork: the writes above already landed; re-render the panes as
         # the fragment instead of redirecting. The non-HX 303 below is
         # unchanged for no-JS clients.
         return _inbox_frag(request, tab, inquiry_id)
-    if tab not in _TABS:
+    if tab not in _INBOX_FILTERS:
         tab = "all"
     return redirect_local(f"/admin/inbox?tab={tab}&sel={inquiry_id}")
 
@@ -524,7 +535,7 @@ def retry_owner_email(request: Request, inquiry_id: int, tab: str = Form("all"))
     inquiry_notify.enqueue_owner_email(inquiry_id)
     if request.headers.get("hx-request") == "true":
         return _inbox_frag(request, tab, inquiry_id)
-    if tab not in _TABS:
+    if tab not in _INBOX_FILTERS:
         tab = "all"
     return redirect_local(f"/admin/inbox?tab={tab}&sel={inquiry_id}")
 
@@ -536,7 +547,7 @@ def notion_orphan_relink(request: Request, inquiry_id: int, tab: str = Form("all
         raise HTTPException(status_code=400, detail="no open orphan to relink")
     if request.headers.get("hx-request") == "true":
         return _inbox_frag(request, tab, inquiry_id)
-    if tab not in _TABS:
+    if tab not in _INBOX_FILTERS:
         tab = "all"
     return redirect_local(f"/admin/inbox?tab={tab}&sel={inquiry_id}")
 
@@ -548,6 +559,6 @@ def notion_orphan_dismiss(request: Request, inquiry_id: int, tab: str = Form("al
         raise HTTPException(status_code=400, detail="no open orphan to dismiss")
     if request.headers.get("hx-request") == "true":
         return _inbox_frag(request, tab, inquiry_id)
-    if tab not in _TABS:
+    if tab not in _INBOX_FILTERS:
         tab = "all"
     return redirect_local(f"/admin/inbox?tab={tab}&sel={inquiry_id}")
