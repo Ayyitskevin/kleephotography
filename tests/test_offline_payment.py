@@ -376,7 +376,9 @@ def test_refuses_a_bad_method_date_or_reference(admin_client, chain, field, valu
 def test_refuses_when_not_signed_in(chain):
     pid, iid = chain()
     before = _state(iid, pid)
-    with TestClient(app) as anon:
+    # Give this anonymous visitor its own synthetic address. A 429 caused by
+    # earlier tests sharing the default client would miss the sign-in check.
+    with TestClient(app, client=("192.0.2.147", 50000)) as anon:
         r = _record(anon, iid)
     assert r.status_code in (302, 303, 401, 403)
     _assert_nothing_written(before, iid, pid)
