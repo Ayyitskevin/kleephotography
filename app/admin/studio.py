@@ -27,7 +27,7 @@ from ..redirects import redirect_local
 from ..render import templates
 from ..safe_path import path_within
 from ..sales import inquiries, rules
-from . import common, studio_context
+from . import closeout, common, studio_context
 from .lookups import PROJECT_STATUSES, get_client, get_project
 from .project_context import workspace
 from .studio_context import _studio_context
@@ -68,7 +68,9 @@ def studio_clients(request: Request):
 
 @router.get("", response_class=HTMLResponse)
 def studio_home(request: Request):
-    return templates.TemplateResponse(request, "admin/studio.html", _studio_context(request))
+    context = _studio_context(request)
+    context["stranded"] = closeout.recovery()
+    return templates.TemplateResponse(request, "admin/studio.html", context)
 
 
 @router.get("/activity", response_class=HTMLResponse)
@@ -882,8 +884,56 @@ def request_testimonial(project_id: int, gallery_id: int | None = Form(None)):
     return redirect_local(f"/admin/studio/projects/{project_id}")
 
 
+def _review_redirect(request, pid, status):
+    url = f"/admin/studio/projects/{pid}/closeout?status={status}"
+    if request.headers.get("hx-request") == "true":
+        return HTMLResponse(headers={"HX-Redirect": url})
+    return RedirectResponse(url, status_code=303)
+
+
+def _review(con, p, status):
+    return closeout.review(con, p, status, con.execute("SELECT datetime('now')").fetchone()[0])
+
+
+@router.get("/projects/{project_id}/closeout", response_class=HTMLResponse)
+def review_closeout(request: Request, project_id: int, status: str = "project_closed"):
+    with db.tx() as con:
+        p = closeout.project(con, project_id)
+        context = _review(con, p, status)
+    return templates.TemplateResponse(request, "admin/closeout.html", context)
+
+
+@router.post("/projects/{project_id}/closeout")
+def confirm_closeout(
+    request: Request,
+    project_id: int,
+    status: str = Form(...),
+    review_key: str = Form(""),
+    ack: str = Form(""),
+):
+    with db.tx() as con:
+        p = closeout.project(con, project_id)
+        context = _review(con, p, status)
+        if (
+            status != p["status"]
+            and review_key == context["key"]
+            and not context["blocked"]
+            and (not context["warnings"] or ack == "yes")
+        ):
+            con.execute(
+                "UPDATE projects SET status=?,stage_changed_at=datetime('now') WHERE id=?",
+                (status, project_id),
+            )
+            _audit_stage_move(con, project_id, p["status"], status)
+            closeout.pause(con, project_id)
+            return RedirectResponse(f"/admin/studio/projects/{project_id}", status_code=303)
+    context["stale"] = True
+    return templates.TemplateResponse(request, "admin/closeout.html", context, status_code=409)
+
+
 @router.post("/projects/{project_id}")
 def update_project(
+    request: Request,
     project_id: int,
     title: str = Form(...),
     status: str = Form(...),
@@ -891,11 +941,36 @@ def update_project(
     gallery_id: int | None = Form(None),
     notion_page_id: str = Form(""),
     shoot_date: str = Form(""),
+    edit_key: str = Form(""),
 ):
-    old_status = get_project(project_id)["status"]
     if status not in PROJECT_STATUSES:
         raise HTTPException(status_code=400, detail="bad status")
     with db.tx() as con:
+        current = closeout.project(con, project_id)
+        old_status = current["status"]
+        if edit_key and edit_key != rules.command_digest(dict(current)):
+            raise HTTPException(
+                409, "Project changed. Return to your edits and review the project again."
+            )
+        if status in closeout.DESTINATIONS and old_status != status:
+            edits = dict(
+                title=title.strip(),
+                notes=notes.strip() or None,
+                gallery_id=gallery_id,
+                notion_page_id=notion_page_id.strip() or None,
+                shoot_date=shoot_date.strip() or None,
+            )
+            if any((current[k] or None) != v for k, v in edits.items()):
+                context = _review(con, current, status)
+                context["edits"] = edits
+                context["edit_key"] = rules.command_digest(dict(current))
+                context["galleries"] = con.execute(
+                    "SELECT id,title FROM galleries ORDER BY created_at DESC"
+                ).fetchall()
+                return templates.TemplateResponse(
+                    request, "admin/closeout.html", context, status_code=409
+                )
+            return _review_redirect(request, project_id, status)
         _gate_retainer_paid(con, project_id, old_status, status)
         con.execute(
             """UPDATE projects SET title=?, status=?, notes=?, gallery_id=?,
@@ -980,10 +1055,13 @@ def move_project_status(request: Request, project_id: int, status: str = Form(..
     """Kanban quick-move: change only a project's pipeline stage. The full project
     form (update_project) still owns title/notes/gallery edits; this is the
     board's drag-to-column equivalent — one field, one write, back to the board."""
-    old_status = get_project(project_id)["status"]
     if status not in PROJECT_STATUSES:
         raise HTTPException(status_code=400, detail="bad status")
     with db.tx() as con:
+        current = closeout.project(con, project_id)
+        old_status = current["status"]
+        if status in closeout.DESTINATIONS and old_status != status:
+            return _review_redirect(request, project_id, status)
         _gate_retainer_paid(con, project_id, old_status, status)
         con.execute(
             """UPDATE projects SET status=?,

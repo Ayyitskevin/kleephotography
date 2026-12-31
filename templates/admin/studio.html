@@ -40,6 +40,16 @@
 </header>
 {% endblock %}
 {% block admin_body %}
+{% if stranded %}
+<section class="panel" aria-labelledby="stranded-title">
+  <h2 id="stranded-title">Closed or archived jobs with outstanding bookings</h2>
+  <p>Check the booking before reopening a job. Review the workflow separately to restore eligible tasks.</p>
+  {% for job in stranded %}
+  <p><a href="/admin/studio/projects/{{ job.id }}/closeout">{{ job.title }} · Review booking</a>
+     · {{ job.withdrawn }} withdrawn workflow steps</p>
+  {% endfor %}
+</section>
+{% endif %}
 <main class="admin-main">
   <section id="projects" aria-label="Sessions pipeline" data-studio-view="board">
     {% include "admin/_studio_board.html" %}
