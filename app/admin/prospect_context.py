@@ -7,12 +7,14 @@ from fastapi import HTTPException
 
 from .. import specialties
 from ..redirects import redirect_local
+from ..sales import rules
 
 REVIEW_QUEUES = {
     "due": "Due & overdue",
     "replies": "Replies to review",
     "upcoming": "Upcoming",
     "unplanned": "Needs next step",
+    "quiet": f"Waiting {rules.QUIET_DAYS}+ days",
 }
 
 

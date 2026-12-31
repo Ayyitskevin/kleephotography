@@ -113,14 +113,20 @@ def _matched_prospects(con, q, today):
         yield dict(row), policies[row["id"]]
 
 
-def reply_work(con, q: str, today: str) -> tuple[list[dict], int]:
-    """Eligible replies and held count from one pass, before any display cap."""
+def contact_work(con, q: str, today: str, *, queue: str) -> tuple[list[dict], int]:
+    """Eligible contact reviews and held count from one pass, before any display cap."""
+    if queue not in {"replies", "quiet"}:
+        raise ValueError("Unknown contact review queue")
     rows = []
     held = 0
     for row, policy in _matched_prospects(con, q, today):
         if policy["held"]:
             held += 1
-        elif rules.reply_for_review(row, held=False):
+        elif (
+            rules.reply_for_review(row, held=False)
+            if queue == "replies"
+            else rules.quiet_for_review(row, held=False, today=today)
+        ):
             rows.append({**row, "title": row["task_title"], "outreach": policy})
     return sorted(rows, key=lambda row: (row["last_contact_on"], row["id"])), held
 
@@ -152,6 +158,7 @@ def board_projection(
     review_reply_count = sum(
         rules.reply_for_review(card, held=card["outreach"]["held"]) for card in cards
     )
+    review_quiet_count = sum(card["attention"]["key"] == "quiet" for card in cards)
     if clean_spec:
         cards = [c for c in cards if c["specialty"] == clean_spec]
 
@@ -186,7 +193,7 @@ def board_projection(
 
     due_count = sum(1 for c in cards if is_due(c))
     unplanned_count = sum(
-        1 for c in cards if c["lane"] in rules.OPEN_BOARD_LANES and c["due_state"] == "unplanned"
+        rules.needs_next_step(card, held=card["outreach"]["held"]) for card in cards
     )
     active_count = sum(lane_counts[k] for k in rules.OPEN_BOARD_LANES)
     held_count = lane_counts["on_hold"]
@@ -203,6 +210,8 @@ def board_projection(
         "due_count": due_count,
         "review_due_count": review_due_count,
         "review_reply_count": review_reply_count,
+        "review_quiet_count": review_quiet_count,
+        "quiet_days": rules.QUIET_DAYS,
         "unplanned_count": unplanned_count,
         "held_count": held_count,
         "closed_count": lane_counts["closed"],

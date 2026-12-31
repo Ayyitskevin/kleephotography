@@ -21,7 +21,10 @@
     <section class="sr-card sr-followup-card" aria-labelledby="review-business">
       <h2 id="review-business" tabindex="-1"{% if not history.expanded %} data-prospect-focus{% endif %}>{{ prospect.business }}</h2>
       <p>{{ {'needs_research': 'Needs research', 'potential_fit': 'Potential fit', 'not_fit': 'Not a fit'}.get(prospect.qualification, prospect.qualification) }}</p>
-      {% if review == 'replies' and last_reply %}
+      {% if review == 'quiet' and last_attempt %}
+      <p class="sr-badge is-warn">{{ outcomes[last_attempt.outcome] }} · {{ channels[last_attempt.channel] }} · {{ last_attempt.occurred_on }}</p>
+      <p class="sr-hint">No later answer or next action recorded. Check the history before deciding whether to follow up. Scheduling a next action removes this prospect from this queue.</p>
+      {% elif review == 'replies' and last_reply %}
       <p class="sr-badge is-signal">{{ outcomes[last_reply.outcome] }} · {{ channels[last_reply.channel] }} · {{ last_reply.occurred_on }}</p>
       <p class="sr-hint">Recording a later outgoing contact removes this prospect from Replies to review. Choose any task changes separately.</p>
       {% endif %}

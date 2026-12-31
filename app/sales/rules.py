@@ -84,8 +84,8 @@ BOARD_LANES = (
 BOARD_LANE_MAP = {lane["key"]: lane for lane in BOARD_LANES}
 BOARD_LANE_KEYS = tuple(lane["key"] for lane in BOARD_LANES)
 OPEN_BOARD_LANES = tuple(lane["key"] for lane in BOARD_LANES if lane["open"])
-# Same threshold as the project Sales review. It only changes the wording from
-# "Waiting" to "Quiet"; nothing closes or moves because of it.
+# Same threshold as the project Sales review. It flags work for review.
+# No task, contact or qualification changes when the threshold is reached.
 QUIET_DAYS = 7
 
 # One pick on the board's log form says channel, direction and outcome together.
@@ -415,6 +415,25 @@ def draft_options(prospect: dict, policy: dict, response: str | None) -> dict:
     return {"channels": channels, "reason": reason, "default": default}
 
 
+def needs_next_step(facts: dict, *, held: bool) -> bool:
+    # Handed off is an open board lane, but the project owns the next step.
+    return (
+        not facts.get("task_id")
+        and not facts.get("linked_project_id")
+        and lane_for(facts, held=held) in OPEN_BOARD_LANES
+    )
+
+
+def quiet_for_review(facts: dict, *, held: bool, today: str) -> bool:
+    """Time since a recorded unanswered attempt. Never treat a call as an incoming reply."""
+    return (
+        needs_next_step(facts, held=held)
+        and facts.get("last_contact_direction") == "out"
+        and facts.get("last_contact_outcome") in {"attempted", "no_answer", "voicemail", "sent"}
+        and (days_since(facts.get("last_contact_on"), today) or 0) >= QUIET_DAYS
+    )
+
+
 def reply_for_review(facts: dict, *, held: bool) -> bool:
     """The newest contact is a reply worth reviewing, regardless of task dates."""
     return (
@@ -483,13 +502,13 @@ def card_attention(facts: dict, *, held: bool, outreach_label: str, today: str) 
         return line("not_contacted", "warn", "i-plus", "Not contacted yet · no next step", 3)
     if inbound:
         return line("answered", "signal", "i-mail", f"They answered {_ago(since)} · your move", 2)
-    if facts.get("last_contact_direction") == "in":
+    if facts.get("last_contact_direction") == "in" or facts.get("last_contact_outcome") == "other":
         return line(
             "recorded", "calm", "i-clock", f"Contact recorded {_ago(since)} · review history", 3
         )
     if facts.get("last_contact_outcome") == "conversation":
         return line("talked", "warn", "i-plus", f"You talked {_ago(since)} · no next step", 3)
-    if since >= QUIET_DAYS:
+    if quiet_for_review(facts, held=held, today=today):
         text = f"Quiet for {_days(since)} · follow up or close"
         return line("quiet", "warn", "i-clock", text, 3)
     return line("waiting", "calm", "i-clock", f"Waiting · you tried {_ago(since)}", 4)

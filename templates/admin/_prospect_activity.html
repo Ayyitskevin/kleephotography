@@ -1,4 +1,11 @@
 {% from "admin/_prospect_reply.html" import reply_date %}
+{% macro plan_badge(p, linked, held) %}
+  {% if linked %}<p class="sr-badge">Linked to project</p>
+  {% elif p.qualification == 'not_fit' %}<p class="sr-badge">Not a fit</p>
+  {% elif p.latest_response_outcome == 'not_interested' %}<p class="sr-badge">Not interested</p>
+  {% elif not held %}<p class="sr-badge is-warn">Needs next step</p>
+  {% endif %}
+{% endmacro %}
 {# Native forms are shared with the validation page so retry values stay intact. #}
 {% macro date_field(name, label, selected, id, required=false) %}
   <label class="sr-field" for="{{ id }}"><span class="sr-label">{{ label }}{% if required %} <span class="sr-req">*</span>{% endif %}</span>
@@ -39,7 +46,7 @@
       {{ date_field('due_date', 'New due date', v.due_date, 'command-due-date') }}
       <p class="sr-hint">Required only when rescheduling.</p>
     </div>
-    <p class="sr-hint">{{ 'The project remains linked when this action is completed or canceled.' if handoff else 'Completing or canceling leaves this prospect needing a next step.' }}</p>
+    <p class="sr-hint">{{ 'The project remains linked when this action is completed or canceled.' if handoff else 'Completing or canceling this task keeps the contact history intact.' }}</p>
     <div class="sr-prospect-actions"><button type="submit" class="sr-btn sr-btn--ghost"{% if blocked %} disabled{% endif %}>Update next action</button></div>
   </form>
 {% endmacro %}
@@ -154,12 +161,12 @@
       {% if pending_task %}
         <p class="sr-followup-title">{{ pending_task.title }}</p>
         <p><span class="sr-badge{{ ' is-danger' if pending_task.due_date < today else ' is-signal' if pending_task.due_date == today else '' }}">{{ 'Overdue' if pending_task.due_date < today else 'Due today' if pending_task.due_date == today else 'Upcoming' }}</span> <time datetime="{{ pending_task.due_date }}">{{ pending_task.due_date }}</time></p>
-        {% if prospect.qualification == 'not_fit' %}<p class="sr-hint">Marked “Not a fit.” This action is retained until you explicitly complete or cancel it.</p>{% endif %}
+        {% if prospect.qualification == 'not_fit' %}<p class="sr-hint">Marked “Not a fit.” This action is retained until you explicitly complete or cancel it.</p>{% elif prospect.latest_response_outcome == 'not_interested' %}<p class="sr-hint">Last response was Not interested. Review this task before deciding what to do.</p>{% endif %}
         <details class="sr-followup-disclosure"><summary>Complete, reschedule or cancel</summary>
           {{ command_form({'version': pending_task.version, 'task_id': pending_task.id}, '/admin/studio/prospects/' ~ prospect_id ~ '/follow-ups/' ~ pending_task.id) }}
         </details>
       {% else %}
-        <p class="sr-badge{{ '' if handoff else ' is-warn' }}">{{ 'Linked to project' if handoff else 'Needs next step' }}</p>
+        {{ plan_badge(prospect, handoff, outreach.held) }}
         <p>No next action is scheduled.</p>
         {{ schedule_form({'operation_key': schedule_operation_key}, '/admin/studio/prospects/' ~ prospect_id ~ '/follow-ups', blocked=outreach.held if outreach else false) }}
       {% endif %}
