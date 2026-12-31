@@ -1,0 +1,78 @@
+{% from "admin/_pager.html" import pager %}
+{% set o = outbound %}
+{% set labels = {'outgoing': 'Outgoing contacts', 'replies': 'Inbound responses', 'handoffs': 'Reviewed handoffs'} %}
+{% set base = '/admin/reports?range=' ~ range %}
+<section class="rep-card sr-outbound" aria-labelledby="outbound-title" id="outbound">
+  <div class="sr-outbound-head">
+    <h2 id="outbound-title">Outbound <span class="muted">· {{ range_label }}</span></h2>
+    <span>Today · <a href="{{ prospect_work.due_url }}">{{ prospect_work.due_total }} due</a>
+      · <a href="{{ prospect_work.held_url }}">{{ prospect_work.held_total }} held</a></span>
+  </div>
+  <div class="sr-outbound-metrics">
+    {% for key, label in labels.items() %}
+    <a href="{{ base }}&amp;outbound={{ key }}#outbound-detail"
+       {% if o.metric == key and not o.channel %}aria-current="true"{% endif %}>
+      <span>{{ label }}</span>
+      <strong>{{ o[key] }}</strong>
+      {% if key == 'outgoing' %}
+      <span>{{ o.prospects }} distinct prospect{{ '' if o.prospects == 1 else 's' }}</span>
+      {% elif key == 'replies' %}
+      <span>Includes {{ o.declined }} “Not interested”</span>
+      {% else %}
+      <span>{{ o.projects }} distinct project{{ '' if o.projects == 1 else 's' }}</span>
+      {% endif %}
+    </a>
+    {% endfor %}
+  </div>
+  {% if o.by_channel %}
+  <div class="sr-outbound-channels">
+    {% for code, group in o.by_channel.items() %}
+    <div>
+      <strong>{{ o.channels[code] }}</strong>
+      {% for key, label in [('outgoing', 'outgoing'), ('replies', 'response' if group.replies == 1 else 'responses')] %}
+      <a href="{{ base }}&amp;outbound={{ key }}&amp;channel={{ code }}#outbound-detail"
+         {% if o.metric == key and o.channel == code %}aria-current="true"{% endif %}
+         aria-label="{{ o.channels[code] }} · {{ group[key] }} {{ label }}">{{ group[key] }} {{ label }}</a>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+  {% elif not o.handoffs %}
+  <p>No outbound activity recorded for this period. <a href="/admin/studio/prospects/board">Open sales board</a></p>
+  {% endif %}
+  <p>Contacts are logged manually by date of contact. Handoffs show project links. Booking status is separate.
+    <a href="/admin/financials?range={{ range }}">View financials</a></p>
+
+  {% if o.metric %}
+  <div id="outbound-detail" tabindex="-1">
+    <div class="sr-outbound-head">
+      <h3>{{ labels[o.metric] }}{% if o.channel %} · {{ o.channels[o.channel] }}{% endif %} ({{ o.count }})</h3>
+      <a href="{{ base }}#outbound">Close details</a>
+    </div>
+    {% if o.rows %}
+    <ol start="{{ o.offset + 1 }}">
+      {% for item in o.rows %}
+      {% set prospect = '/admin/studio/prospects/' ~ item.prospect_id %}
+      <li>
+        {% if o.metric == 'handoffs' %}
+        <span>{{ item.created_at|localtime('%b %-d, %Y · %-I:%M %p') }}</span>
+        <a href="{{ prospect }}?history=handoff#prospect-history">{{ item.business }}</a>
+        <span>Source at handoff · {{ item.source }}</span>
+        <a href="/admin/studio/projects/{{ item.project_id }}">{{ item.title }}</a>
+        {% else %}
+        <time datetime="{{ item.occurred_on }}">{{ item.occurred_on }}</time>
+        <a href="{{ prospect }}?history=contact&amp;history_channel={{ item.channel }}#prospect-history">{{ item.business }}</a>
+        <span>{{ o.channels[item.channel] }}</span>
+        <span>{{ o.outcomes[item.outcome] }}</span>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+    {{ pager('/admin/reports', o.offset, o.page_size, o.rows|length,
+             qs='range=' ~ range ~ '&outbound=' ~ o.metric ~ ('&channel=' ~ o.channel if o.channel else ''), total=o.count) }}
+    {% else %}
+    <p>No matching records in this period.</p>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>

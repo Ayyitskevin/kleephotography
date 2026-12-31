@@ -704,7 +704,7 @@ The proposed [sales workbench build specification](SALES-WORKBENCH-SPEC.md)
 expands the next work into review navigation/handoff, history, internal notes,
 Home commitments and outbound reporting. It records current behavior separately
 from planned features, with explicit data, retry, policy and acceptance contracts.
-See [Reading prospect history](#reading-prospect-history) for S3. The original specification PR #168 changed documentation only.
+See [Reading prospect history](#reading-prospect-history) for S3 and [Outbound reports](#outbound-reports) for S6. The original specification PR #168 changed documentation only.
 
 Specification review (12 November 2026): reconciled current behavior against main
 `0c9a8f0` and the source tables/routes, checked 46 local Markdown links, and ran
@@ -823,3 +823,23 @@ Each contact and handoff appears once. The action count covers distinct tasks.
 A single task can have several recorded changes. Only recorded task changes
 appear in history, so a pending action can be visible above it without a
 corresponding scheduling entry. Nothing here sends a message or marks work done.
+
+## Outbound reports
+
+Open **Reports → Outbound** and select the period at the top. Choose a count or
+a channel to see the underlying records. Use **Older** and **Newer** for more
+than 25 entries. Open a business to review its history.
+
+- **Outgoing contacts** counts manual attempts on the day they happened. A call
+  and an email to the same prospect count twice and reach one distinct prospect.
+  This measures recorded activity. It cannot verify delivery.
+- **Inbound responses** counts incoming replies, conversations and “Not interested”.
+  The channel belongs to the response. A phone reply to an email appears under phone.
+- **Reviewed handoffs** counts explicit links made in the studio’s local calendar
+  period. Two prospects can lead to one project. Open the project to check its
+  status. The source comes from the handoff snapshot and stays unknown if absent.
+  Use **View financials** for money. This report assigns no revenue to outreach.
+
+**Today** always shows current eligible due tasks and held prospects, even when
+viewing last year. Follow either link to the corresponding Daily follow-ups queue.
+Reading the report leaves tasks, contacts and projects unchanged.
