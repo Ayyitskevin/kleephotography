@@ -15,6 +15,7 @@ from .. import (
     clients,
     config,
     db,
+    gallery_mail,
     jobs,
     outreach,
     platekit,
@@ -573,7 +574,13 @@ def _delivery_check(p) -> dict | None:
     Shared by project_detail and the self-updating fragment below."""
     if not p["gallery_id"]:
         return None
-    g = db.one("SELECT * FROM galleries WHERE id=?", (p["gallery_id"],))
+    g = db.one(
+        """SELECT g.* FROM galleries g WHERE g.id=?
+           AND (g.client_id IS NULL OR g.client_id=?)
+           AND (g.project_id IS NULL OR g.project_id=?)
+           AND NOT EXISTS(SELECT 1 FROM projects x WHERE x.gallery_id=g.id AND x.id<>?)""",
+        (p["gallery_id"], p["client_id"], p["id"], p["id"]),
+    )
     if not g:
         return None
     counts = db.one(
@@ -651,7 +658,12 @@ def project_detail(request: Request, project_id: int):
     emails = db.all_(
         "SELECT * FROM emails_log WHERE project_id=? ORDER BY created_at DESC", (project_id,)
     )
-    galleries = db.all_("SELECT id, title FROM galleries ORDER BY created_at DESC")
+    history = gallery_mail.workspace(p)
+    galleries = [
+        g
+        for g in db.all_("SELECT id, title FROM galleries ORDER BY created_at DESC")
+        if g["id"] not in history["disputed"]
+    ]
     plans = db.all_(
         "SELECT id, title, total_cents, anchor_day, active, last_run_period "
         "FROM recurring_plans WHERE project_id=? AND deleted_at IS NULL "
@@ -703,6 +715,7 @@ def project_detail(request: Request, project_id: int):
             "base_url": config.BASE_URL,
             "payments": payments,
             "delivery": delivery,
+            "gallery_history": history,
             "workspace": job,
             "stock_chip": _project_stock_chip(job),
             "outreach": outreach.read_index(today)["clients"].get(p["client_id"]),
