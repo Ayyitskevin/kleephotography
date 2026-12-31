@@ -1,34 +1,44 @@
 {% extends "admin/base_admin.html" %}
 {% block title %}{{ month_name }} {{ year }} · Calendar · Mise{% endblock %}
+{% block admin_head %}<link rel="stylesheet" href="/static/studio-calendar.css?v={{ static_rev }}">{% endblock %}
 {% block topbar %}
 <header class="admin-topbar pgtop cal-top">
   <div class="cal-lead">
     <h1>{{ month_name }} {{ year }}</h1>
     <span class="cal-monthnav">
-      <a href="/admin/calendar?year={{ prev_year }}&month={{ prev_month }}" aria-label="Previous month">&lsaquo;</a>
-      <a href="/admin/calendar?year={{ next_year }}&month={{ next_month }}" aria-label="Next month">&rsaquo;</a>
+      <a href="/admin/calendar?year={{ prev_year }}&amp;month={{ prev_month }}" aria-label="Previous month">&lsaquo;</a>
+      <a href="/admin/calendar?year={{ next_year }}&amp;month={{ next_month }}" aria-label="Next month">&rsaquo;</a>
     </span>
+    <a class="pgtop-link" href="/admin/calendar">This month</a>
   </div>
   <div class="cal-legend">
-    <span class="cal-leg"><span class="cal-leg-dot" style="background:#d98a78;"></span> Shoot</span>
-    <span class="cal-leg"><span class="cal-leg-dot" style="background:#9cc178;"></span> Call / delivery</span>
+    <span class="cal-leg"><span class="cal-leg-dot" style="background:#d98a78;"></span> Project date</span>
+    <span class="cal-leg"><span class="cal-leg-dot" style="background:#9cc178;"></span> Confirmed booking</span>
     <span class="cal-leg"><span class="cal-leg-dot" style="background:#d8a857;"></span> Money</span>
   </div>
 </header>
 {% endblock %}
 {% block admin_body %}
 <main class="admin-main cal-main">
+  {% if not has_events %}
+  <p class="muted">No confirmed bookings, project dates or invoice deadlines this month.</p>
+  {% endif %}
   <div class="cal-dow">
     {% for d in dow %}<span>{{ d }}</span>{% endfor %}
   </div>
   <div class="cal-grid">
     {% for c in cells %}
-    <div class="cal-cell{% if c.empty %} is-empty{% endif %}{% if c.today %} is-today{% endif %}">
-      <div class="cal-cell-num"><span>{{ c.day }}</span></div>
+    <div class="cal-cell{% if c.empty %} is-empty{% endif %}{% if not c.events %} cal-no-events{% endif %}{% if c.today %} is-today{% endif %}">
+      {% if not c.empty %}
+      <div class="cal-cell-num"{% if c.today %} aria-current="date"{% endif %}>
+        <span>{{ c.day }}</span>
+        <strong class="cal-date-label">{{ c.short_date }}{% if c.today %} · Today{% endif %}</strong>
+      </div>
+      {% endif %}
       <div class="cal-cell-events">
         {% for e in c.events %}
         <a class="cal-event" style="color: {{ e.color }}; background: {{ e.bg }};"
-           href="{{ e.url }}" title="{{ e.label }}">{{ e.label }}</a>
+           href="{{ e.url }}" aria-label="{{ c.short_date }} · {{ e.label }}">{{ e.label }}</a>
         {% endfor %}
       </div>
     </div>

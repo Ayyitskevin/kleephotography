@@ -3,13 +3,13 @@
 import calendar as cal
 import datetime as dt
 import logging
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from .. import config, db, outreach, project_workflows, security
+from .. import db, outreach, project_workflows, security
 from ..render import templates
+from . import home_schedule
 from . import studio as studio_mod
 from .lookups import get_project
 
@@ -172,9 +172,9 @@ def task_delete(task_id: int):
     return RedirectResponse("/admin/tasks", status_code=303)
 
 
-# ---- Calendar (month grid: shoots + task due dates + invoice due dates) -----
+# ---- Calendar (project dates, confirmed bookings and invoice deadlines) -----
 
-# Three-bucket palette matching the prototype legend (Shoot / Call·delivery / Money).
+# Three-bucket palette for project dates, bookings and invoice deadlines.
 # Dark-panel tints (editorial-dark, Revamp PR-G) — these feed the .cal-event
 # inline style directly, so they can't be reached by CSS; match the same
 # clay/ok/honey status tokens the rest of the admin shell uses.
@@ -187,11 +187,9 @@ _CAL_BUCKET = {
 
 @router.get("/calendar", response_class=HTMLResponse)
 def calendar_view(request: Request, year: int = 0, month: int = 0):
-    """Month grid overlaying three real date sources, bucketed to the prototype's
-    legend: shoots (clay), confirmed consults (green), invoices due (gold).
-    Read-only — each cell entry links to the project/booking/invoice it represents."""
+    """Read-only month view with the Home schedule and invoice deadlines."""
     today = studio_mod._today()
-    if not (1 <= month <= 12) or year < 1970:
+    if not (1 <= month <= 12) or not (1970 <= year < 9999):
         year, month = today.year, today.month
     first = dt.date(year, month, 1)
     last = dt.date(year, month, cal.monthrange(year, month)[1])
@@ -209,20 +207,8 @@ def calendar_view(request: Request, year: int = 0, month: int = 0):
             {"label": label, "url": url, "color": color, "bg": bg}
         )
 
-    for r in db.all_(
-        """SELECT p.id, p.title, p.shoot_date, c.name AS client_name, c.company
-           FROM projects p JOIN clients c ON c.id=p.client_id
-           WHERE p.status != 'archived' AND p.shoot_date IS NOT NULL
-             AND p.shoot_date BETWEEN ? AND ?""",
-        (lo, hi),
-    ):
-        who = r["company"] or r["client_name"]
-        add(
-            r["shoot_date"],
-            "shoot",
-            f"{r['title']} · {who}" if who else r["title"],
-            f"/admin/studio/projects/{r['id']}",
-        )
+    for day, item, label in home_schedule.calendar_entries(first, last + dt.timedelta(days=1)):
+        add(day.isoformat(), "call" if item["start_utc"] else "shoot", label, item["url"])
     for r in db.all_(
         """SELECT i.id, i.title, i.due_date, c.name AS client_name, c.company
            FROM invoices i JOIN projects p ON p.id=i.project_id
@@ -238,34 +224,6 @@ def calendar_view(request: Request, year: int = 0, month: int = 0):
             f"{r['title']} · {who}" if who else r["title"],
             f"/admin/studio/invoices/{r['id']}",
         )
-    # Confirmed consultations/bookings — start_utc is UTC; show on Kevin's local
-    # day. zoneinfo handles DST. Bookings link to the bookings console.
-    tz = ZoneInfo(config.TIMEZONE)
-    # The band is UTC, the grid is local: a full day either side clears the
-    # widest real zone offset (±14h), so a booking on a month edge is still
-    # fetched and the local-day check below is what decides its cell.
-    band_lo = (first - dt.timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
-    band_hi = (last + dt.timedelta(days=2)).strftime("%Y-%m-%d %H:%M:%S")
-    for r in db.all_(
-        """SELECT b.id, b.name, b.start_utc, e.name AS event_name FROM bookings b
-           JOIN event_types e ON e.id=b.event_type_id
-           WHERE b.status='confirmed' AND b.start_utc IS NOT NULL
-             AND b.start_utc >= ? AND b.start_utc < ?""",
-        (band_lo, band_hi),
-    ):
-        try:
-            local = dt.datetime.fromisoformat(r["start_utc"]).replace(tzinfo=dt.UTC).astimezone(tz)
-        except (ValueError, TypeError):
-            continue
-        if not (lo <= local.date().isoformat() <= hi):
-            continue
-        add(
-            local.date().isoformat(),
-            "call",
-            f"{local:%H:%M} {r['event_name']} · {r['name']}",
-            "/admin/scheduling/bookings",
-        )
-
     # Sunday-first month grid of cells (prototype layout): leading/trailing blanks
     # so the grid is a whole number of weeks.
     weeks = cal.Calendar(firstweekday=6).monthdayscalendar(year, month)
@@ -279,6 +237,7 @@ def calendar_view(request: Request, year: int = 0, month: int = 0):
                     {
                         "empty": False,
                         "day": day,
+                        "short_date": first.replace(day=day).strftime("%a, %b %-d"),
                         "today": (day == today.day and month == today.month and year == today.year),
                         "events": events.get(day, []),
                     }
@@ -294,6 +253,7 @@ def calendar_view(request: Request, year: int = 0, month: int = 0):
             "month": month,
             "month_name": first.strftime("%B"),
             "cells": cells,
+            "has_events": bool(events),
             "today": today,
             "dow": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
             "prev_year": prev_m.year,

@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import db
-from app.admin import tasks as admin_tasks
+from app.admin import home_schedule
 from app.main import app
 
 
@@ -245,8 +245,8 @@ def test_bench_stats_split_photos_from_films(admin_client, gallery):
 
 @pytest.mark.integration
 def test_calendar_month_query_keeps_the_local_day_edge_booking(admin_client, monkeypatch):
-    """The month band is UTC and the grid is local: 2035-08-01 01:00 UTC is
-    still July 31 in America/New_York, so the guard band must fetch it while
+    """The query is UTC and the grid is local: 2035-08-01 01:00 UTC is
+    still July 31 in America/New_York, so the month query must fetch it while
     a booking three months out never leaves SQLite."""
     event_id = db.run(
         "INSERT INTO event_types (slug, name, duration_min) VALUES (?,?,?)",
@@ -265,15 +265,14 @@ def test_calendar_month_query_keeps_the_local_day_edge_booking(admin_client, mon
             )
 
         fetched: list[str] = []
-        real_all = db.all_
+        actual = home_schedule._visit_rows
 
-        def spy(sql, params=()):
-            rows = real_all(sql, params)
-            if "FROM bookings" in sql:
-                fetched.extend(r["start_utc"] for r in rows)
+        def spy(con, start, end):
+            rows = actual(con, start, end)
+            fetched.extend(r["start_utc"] for r in rows)
             return rows
 
-        monkeypatch.setattr(admin_tasks.db, "all_", spy)
+        monkeypatch.setattr(home_schedule, "_visit_rows", spy)
         page = admin_client.get("/admin/calendar?year=2035&month=7")
         assert page.status_code == 200
         assert "21:00 Consult · Edge Booking" in page.text

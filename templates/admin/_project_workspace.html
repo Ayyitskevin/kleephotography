@@ -1,6 +1,6 @@
 {% macro visit(b) %}
   {% set specialty = b.slug.split('-')[0] %}
-  <p><strong>{{ b.event_name }}</strong><br>
+  <p id="visit-{{ b.id }}" tabindex="-1"><strong>{{ b.event_name }}</strong><br>
     {{ b.start_utc | localtime("%a %b %-d, %Y") }}<br>
     {{ b.start_utc | localtime("%-I:%M %p %Z") }} –
     {% if (b.start_utc | localtime("%F")) != (b.end_utc | localtime("%F")) %}{{ b.end_utc | localtime("%b %-d, %Y") }} · {% endif %}
