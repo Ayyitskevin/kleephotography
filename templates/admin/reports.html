@@ -1,5 +1,6 @@
 {% extends "admin/base_admin.html" %}
 {% block title %}Reports · Mise{% endblock %}
+{% block admin_head %}<link rel="stylesheet" href="/static/outbound-report.css?v={{ static_rev }}">{% endblock %}
 {% block topbar %}
 <header class="admin-topbar pgtop">
   <div class="pgtop-lead">
@@ -29,6 +30,8 @@
     </div>
     {% endfor %}
   </section>
+
+  {% include "admin/_outbound_report.html" %}
 
   <div class="rep-grid">
     <div class="rep-col">

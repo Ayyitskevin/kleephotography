@@ -8,7 +8,8 @@ from fastapi.responses import HTMLResponse, PlainTextResponse
 
 from .. import db, security
 from ..render import templates
-from . import common, studio
+from ..sales.reporting import outbound_report
+from . import common, home_context, studio
 from .financials import _RANGE_LABELS, _RANGES, _range_bounds, _usd0
 from .lookups import PROJECT_STATUSES
 
@@ -53,7 +54,13 @@ def _trend(cur: int, prior: int) -> dict:
 
 
 @router.get("", response_class=HTMLResponse)
-def reports(request: Request, period: str = Query("ytd", alias="range")):
+def reports(
+    request: Request,
+    period: str = Query("ytd", alias="range"),
+    outbound: str = "",
+    channel: str = "",
+    offset: int = 0,
+):
     """Read-only business analytics — the HoneyBook 'Reports' tab. Cash from
     the payments (Stripe webhook) table is the truth for collected revenue;
     invoices give booked value and AR; inquiries give leads/conversion.
@@ -247,6 +254,8 @@ def reports(request: Request, period: str = Query("ytd", alias="range")):
             "range": period,
             "range_label": _RANGE_LABELS[period],
             "ranges": ranges,
+            "outbound": outbound_report(r_start, r_end, outbound, channel, offset),
+            "prospect_work": home_context._ctx_prospect_work(studio._today().isoformat())[1],
             "collected": collected,
             "outstanding": outstanding,
             "booked": booked,

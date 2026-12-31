@@ -14,7 +14,8 @@ Kevin approved this direction for incremental implementation on 12 November 2026
 - **Implemented in #172 (S2)** — validated review context survives client selection, handoff review/edit/errors and both fresh-save and exact-retry returns. A recorded project link remains visible when task completion or a hold removes the origin from the live queue; its work forms stay absent. The browser suite adds the complete draft/contact/handoff journey.
 - **Prospect history (S3)** — [history.py](../app/sales/history.py) supplies the prospect record and guided review with one timeline of recorded contacts, task changes and reviewed handoffs. See [the operator guide](SOLO-SALES.md#reading-prospect-history).
 - **Implemented in #203 (S5)** — Home shows eligible prospect follow-ups and links back to the due queue.
-- **Remaining [sales workbench](SALES-WORKBENCH-SPEC.md) work** — outbound outcomes (S6), optional quick notes (S4, separate schema review) and associated cash (S7, separate financial review).
+- **Outbound outcomes (S6)** — [Reports](SOLO-SALES.md#outbound-reports) counts contacts, recorded responses and reviewed project handoffs in separate ledgers. The current due and held counts reuse Home’s queue.
+- **Remaining [sales workbench](SALES-WORKBENCH-SPEC.md) work** — optional quick notes (S4, separate schema review) and associated cash (S7, separate financial review).
 
 The verified starting point below is historical evidence from before this extraction. Current PR checks and the implementation notes in [SOLO-SALES.md](SOLO-SALES.md#transactional-follow-up-command) record the current command slice’s verification.
 
