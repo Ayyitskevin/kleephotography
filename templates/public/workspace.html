@@ -78,7 +78,7 @@
     {% if gallery_expired %}
     <div class="ws-card ws-card-expired">
       <span class="ws-card-title">{{ gallery.title }}</span>
-      <span class="ws-card-meta muted">Expired {{ gallery.expires_at }}. <a href="/contact?prefill=gallery_question&amp;gallery={{ gallery.title|urlencode }}">Get in touch</a> to re-open it.</span>
+      <span class="ws-card-meta muted">Expired {{ gallery.expires_at }}. <a href="/contact?prefill=gallery_question&amp;g={{ gallery.slug|urlencode }}">Get in touch</a> to re-open it.</span>
     </div>
     {% else %}
     <a class="ws-card" href="/g/{{ gallery.slug }}">

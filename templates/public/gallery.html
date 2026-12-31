@@ -164,7 +164,7 @@
     <h2>Love these? <em>Your shoot could be next.</em></h2>
     <p class="sr-prospect-body">Real estate, portraits, and food &amp; beverage — photography &amp; film for
        Asheville &amp; Western North Carolina. Tailored proposal within a business day.</p>
-    <a class="sr-btn" href="/contact?prefill=gallery_question&gallery={{ g.title | urlencode }}">Reserve a shoot &rarr;</a>
+    <a class="sr-btn" href="/contact?prefill=reserve_shoot">Reserve a shoot &rarr;</a>
   </div>
   <p class="sr-credit sr-mono">Delivered by {{ site_name }} &middot; the space, the face, the plate &middot;
     <a href="/">kleephotography.com</a></p>
@@ -176,7 +176,7 @@
   <span class="sr-mono sr-mono--signal">Export</span>
   <span class="sr-export-msg" id="sr-export-count">{% if favs %}{{ favs|length }} take{{ 's' if favs|length != 1 }} circled{% else %}no takes circled yet{% endif %}</span>
   <div class="sr-export-actions">
-    <a class="sr-btn sr-btn--ghost" href="/contact?prefill=gallery_question&gallery={{ g.title | urlencode }}">Message Kevin</a>
+    <a class="sr-btn sr-btn--ghost" href="/contact?prefill=gallery_question&amp;g={{ g.slug | urlencode }}">Message Kevin</a>
     <a class="sr-btn sr-btn--ghost" href="/g/{{ g.slug }}/download/favorites">&darr; Takes only</a>
     <a class="sr-btn" href="/g/{{ g.slug }}/download">&darr; Everything{% if total_bytes > 52428800 %} &middot; {{ "%.1f"|format(total_bytes / 1073741824) if total_bytes >= 1073741824 else (total_bytes / 1048576)|round|int ~ " MB" }}{{ " GB" if total_bytes >= 1073741824 }}{% endif %}</a>
   </div>

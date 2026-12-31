@@ -20,7 +20,7 @@
     <button type="submit">Unlock downloads</button>
   </form>
   <p class="muted gate-help">
-    <a href="/contact?prefill=gallery_question&amp;gallery={{ g.title|urlencode }}">Have a question about this delivery? Get in touch &rarr;</a>
+    <a href="/contact?prefill=gallery_question&amp;g={{ g.slug|urlencode }}">Have a question about this delivery? Get in touch &rarr;</a>
   </p>
 </main>
 {% endblock %}

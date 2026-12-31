@@ -323,15 +323,22 @@ def _contact_prefill(request: Request) -> dict:
     except ValueError:
         count = 0
     gallery = (q.get("gallery") or "").strip()
+    gallery_slug = (q.get("g") or "").strip()
     message = ""
-    if prefill_kind == "gallery_formats" and count > 0:
+    if prefill_kind == "reserve_shoot":
+        message = "Hi — I'd like to reserve a shoot. Here's a bit about my project:\n\n"
+    elif prefill_kind == "gallery_formats" and count > 0:
         message = (
             f"Hi — following up on the gallery delivery. Could I get "
             f"additional formats (or larger sizes) for the {count} "
             f"select{'s' if count != 1 else ''} I've favorited? Thanks!"
         )
-    elif prefill_kind == "gallery_question" and gallery:
-        message = f'Hi — I have a question about the "{gallery}" gallery delivery. '
+    elif prefill_kind == "gallery_question" and (gallery or gallery_slug):
+        if not gallery and gallery_slug:
+            row = db.one("SELECT title FROM galleries WHERE slug=?", (gallery_slug,))
+            gallery = row["title"] if row else ""
+        if gallery:
+            message = f'Hi — I have a question about the "{gallery}" gallery delivery. '
     elif prefill_kind == "demo_gallery":
         message = (
             "Hi — I'd like to walk through the sample client gallery "
@@ -345,6 +352,31 @@ def _contact_prefill(request: Request) -> dict:
     elif service:
         message = f"Hi — I'm interested in {service}. Here's a bit about my project:\n\n"
     return {"business": business, "message": message, "service": service, "tier": tier}
+
+
+def _contact_featured(service: str) -> list:
+    """Lead frame for the inquiry page.
+
+    A named project type uses only that specialty's starred work. Another
+    specialty's frame is never borrowed when the matching one is absent.
+    """
+    assets = _portfolio_assets()
+    service = service.strip()
+    if not service:
+        return assets[:1]
+    slug = next(
+        (
+            opt["specialty_slug"]
+            for opt in contact_service_options()
+            if opt["value"] == service and opt["specialty_slug"]
+        ),
+        "",
+    )
+    found = specialties.by_slug(slug) if slug else None
+    if not found:
+        return []
+    key = found[0]
+    return [a for a in assets if specialties.specialty_key(a["portfolio_tag"]) == key][:1]
 
 
 def _contact_scope(service: str) -> tuple[str, str]:
@@ -517,7 +549,7 @@ def contact(request: Request):
     (parsed in _contact_prefill straight off the query string)."""
     pf = _contact_prefill(request)
     scope_label, scope_placeholder = _contact_scope(pf["service"])
-    featured = _portfolio_assets()[:1]
+    featured = _contact_featured(pf["service"])
     return templates.TemplateResponse(
         request,
         "site/contact.html",
@@ -578,7 +610,7 @@ def submit_inquiry(
         # (same contract as the custom forms in public/forms.py); a throttle
         # blames no field and passes none.
         scope_label, scope_placeholder = _contact_scope(service.strip())
-        featured = _portfolio_assets()[:1]
+        featured = _contact_featured(service.strip())
         return templates.TemplateResponse(
             request,
             "site/contact.html",

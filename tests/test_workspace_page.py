@@ -428,8 +428,7 @@ def test_expired_gallery_card_wording(client):
     pid, slugs = _seed(gallery="expired")
     html = _open(client, pid)
     page = _Page(html)
-    title = _title(slugs, "g1")
-    contact = f"/contact?prefill=gallery_question&gallery={title.replace(' ', '%20')}"
+    contact = f"/contact?prefill=gallery_question&g={slugs['g1']}"
     assert page.link_text(contact) == "Get in touch"
     meta = page.span_texts("ws-card-meta")
     assert meta == ["Expired 2000-01-01. Get in touch to re-open it."]
