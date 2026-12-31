@@ -1,3 +1,4 @@
+{% from "admin/_prospect_reply.html" import reply_date %}
 {# Quick-actions peek loaded on first open of a Kanban card's <details>.
    Strictly read-only on GET; device links never record contact; Move form is the
    keyboard & mobile equivalent of drag-and-drop and posts to /board-move. #}
@@ -10,6 +11,7 @@
   <p class="pb-peek-who">
     <strong>{{ card.business }}</strong>{% if card.contact_name %} · {{ card.contact_name }}{% endif %}
     <span class="sr-badge">{{ qualifications[card.qualification] }}</span>
+    {% if card.latest_response_outcome == 'not_interested' %}<span class="sr-badge">Not interested</span>{% endif %}
   </p>
 
   {% if card.outreach.held %}
@@ -53,8 +55,8 @@
       <dd>{{ card.last_attempt_on or 'None recorded' }}</dd>
     </div>
     <div>
-      <dt>Last reported response</dt>
-      <dd>{{ card.last_reply_on or 'None recorded' }}{% if card.latest_response_outcome == 'not_interested' %} (Not interested){% endif %}</dd>
+      <dt>Last incoming reply</dt>
+      <dd>{{ reply_date(card.last_reply_on, card.last_reply_age) }}</dd>
     </div>
     <div>
       <dt>Next action</dt>
@@ -81,7 +83,7 @@
     <input type="hidden" name="show_held" value="{{ '1' if show_held else '' }}">
     <label for="pb-plan-{{ card.id }}">Set a next step</label>
     <input id="pb-plan-{{ card.id }}" name="title" maxlength="200" required
-           value="{{ {'research': 'Research this business', 'ready': 'Send the first pitch', 'engaged': 'Reply and suggest a time'}.get(card.lane, 'Follow up') }}">
+           value="{{ card.plan_title }}">
     <div class="pb-peek-move-row">
       <select name="due_date" aria-label="When">
         {% for label, day in next_dates %}

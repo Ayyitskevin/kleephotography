@@ -1,0 +1,7 @@
+{% macro reply_date(day, age) -%}
+  {%- if day -%}
+    <time datetime="{{ day }}">{{ day }}</time>{% if age %} · {{ age }}{% endif %}
+  {%- else -%}
+    None recorded
+  {%- endif -%}
+{%- endmacro %}

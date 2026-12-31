@@ -18,6 +18,14 @@ LATEST_RESPONSE_SQL = """(SELECT c.outcome
          ORDER BY c.occurred_on DESC, c.id DESC
          LIMIT 1)"""
 
+# A two-way conversation on our own call can open the Engaged lane above.
+# Only incoming contact counts toward the reply date, just as on the record.
+CONTACT_DATES_SQL = """(SELECT MAX(c.occurred_on) FROM prospect_contact_events c
+         WHERE c.prospect_id=p.id AND c.direction='out') AS last_attempt_on,
+       (SELECT MAX(c.occurred_on) FROM prospect_contact_events c
+         WHERE c.prospect_id=p.id AND c.direction='in'
+           AND c.outcome IN ('reply_received','conversation','not_interested')) AS last_reply_on"""
+
 _PROSPECT_BOARD_SQL = f"""
 SELECT p.*,
        t.id AS task_id,
@@ -28,15 +36,7 @@ SELECT p.*,
        h.client_id AS linked_client_id,
        pr.title AS linked_project_title,
        pr.status AS linked_project_status,
-       (SELECT MAX(c.occurred_on)
-          FROM prospect_contact_events c
-         WHERE c.prospect_id = p.id AND c.direction = 'out') AS last_attempt_on,
-       (SELECT c.occurred_on
-          FROM prospect_contact_events c
-         WHERE c.prospect_id = p.id
-           AND c.outcome IN ('conversation', 'reply_received', 'not_interested')
-         ORDER BY c.occurred_on DESC, c.id DESC
-         LIMIT 1) AS last_reply_on,
+       {CONTACT_DATES_SQL},
        {LATEST_RESPONSE_SQL} AS latest_response_outcome,
        lc.occurred_on AS last_contact_on,
        lc.direction AS last_contact_direction,
@@ -219,5 +219,7 @@ def prospect_card_detail(prospect_id: int, *, today: str, connection=None) -> di
             return None
         policy = outreach.index(con, today)["prospects"][prospect_id]
         card = _enrich_card(dict(row), policy, today)
+        card["last_reply_age"] = rules.reply_age(card["last_reply_on"], today)
+        card["plan_title"] = rules.plan_title(card)
         card["draft_options"] = rules.draft_options(card, policy, card["latest_response_outcome"])
         return card

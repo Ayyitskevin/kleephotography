@@ -427,6 +427,22 @@ def reply_for_review(facts: dict, *, held: bool) -> bool:
     )
 
 
+def reply_age(day: str | None, today: str) -> str | None:
+    age = days_since(day, today)
+    return _ago(age) if age is not None else None
+
+
+def plan_title(card: dict) -> str:
+    """Suggest replying only while an incoming response still needs review."""
+    if reply_for_review(card, held=card["outreach"]["held"]):
+        return "Reply and suggest a time"
+    return {
+        "research": "Research this business",
+        "ready": "Send the first pitch",
+        "engaged": "Follow up on the conversation",
+    }.get(card["lane"], "Follow up")
+
+
 def card_attention(facts: dict, *, held: bool, outreach_label: str, today: str) -> dict:
     """The one status line on a board card, plus the rank that orders its lane.
 
