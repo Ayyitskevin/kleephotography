@@ -526,6 +526,7 @@ def contact(request: Request):
             "error": None,
             "error_fields": (),
             "prefill": pf,
+            "operation_key": intake.new_key(),
             "scope_label": scope_label,
             "scope_placeholder": scope_placeholder,
             "service_options": contact_service_options(),
@@ -556,6 +557,7 @@ def submit_inquiry(
     usage: str = Form(""),
     budget: str = Form(""),
     referral: str = Form(""),
+    operation_key: str = Form(""),
 ):
     # Honeypot: real visitors never see the "website" field — bots fill it.
     if website.strip():
@@ -599,6 +601,9 @@ def submit_inquiry(
                     "budget": budget.strip(),
                     "referral": referral.strip(),
                 },
+                "operation_key": operation_key
+                if intake.valid_key(operation_key)
+                else intake.new_key(),
                 "scope_label": scope_label,
                 "scope_placeholder": scope_placeholder,
                 "service_options": contact_service_options(),
@@ -614,6 +619,86 @@ def submit_inquiry(
             status_code=status,
         )
 
+    key = operation_key.strip()
+    if key and not intake.valid_key(key):
+        return _error("This form could not be matched. Reload the page and send it again.", 400)
+
+    def _accepted():
+        return templates.TemplateResponse(
+            request,
+            "site/contact.html",
+            {
+                "sent": True,
+                "error": None,
+                "faqs": CONTACT_FAQS,
+                "faq_heading": "Good to know",
+            },
+        )
+
+    def _values():
+        clean_name, clean_email, clean_message = one_line(name), email.strip(), message.strip()
+        bad = []
+        if not clean_name:
+            bad.append("name")
+        if not valid_email(clean_email):
+            bad.append("email")
+        if not clean_message:
+            bad.append("message")
+        if bad:
+            return None, bad
+        clean_service, clean_date = service.strip(), shoot_date.strip()
+        clean_phone = phone.strip()[:40]
+        scope_label, _ = _contact_scope(clean_service)
+        details = [
+            (lbl, v.strip())
+            for lbl, v in (
+                ("Project type", clean_service),
+                ("Target date", clean_date),
+                (scope_label, dish_count),
+                ("Usage / licensing", usage),
+                ("Budget range", budget),
+            )
+            if v.strip()
+        ]
+        full_message = clean_message
+        if details:
+            full_message += "\n\n— Project details —\n" + "\n".join(
+                f"{lbl}: {v}" for lbl, v in details
+            )
+        return {
+            "name": clean_name,
+            "email": clean_email,
+            "business": business.strip() or None,
+            "message": full_message,
+            "service": clean_service or None,
+            "shoot_date": clean_date or None,
+            "phone": clean_phone,
+            # Only a value from the fixed set reaches the column — anything else
+            # (a tampered POST, a stale option) stores NULL, so the rollup in
+            # admin/reports.py can trust every non-NULL row.
+            "referral_source": referral.strip()
+            if referral.strip() in _site_catalog.REFERRAL_SOURCES
+            else None,
+        }, ()
+
+    # A lost response retries the same key. Return that success before the
+    # throttle, which the original submit already counted.
+    if key and db.one("SELECT 1 FROM intake_receipts WHERE operation_key=?", (key,)):
+        values, bad = _values()
+        if bad:
+            return _error(
+                "Please add your name, a valid email, and a short message.", 400, tuple(bad)
+            )
+        try:
+            with db.tx() as con:
+                intake.accept(con, values, key=key, notion=True, acknowledge=True)
+        except intake.ReplayConflict:
+            return _error(
+                "This form was already sent with different details. Reload the page to send a new inquiry.",
+                409,
+            )
+        return _accepted()
+
     # Per-IP throttle: 3 inquiries / hour. Real visitors send 1; a determined
     # spammer's 4th submit hits this wall (honeypot kicks in earlier for naive
     # bots; this is for the ones smart enough to skip the trap).
@@ -625,72 +710,25 @@ def submit_inquiry(
             "before sending another one. If it's urgent, email me directly.",
             429,
         )
-    name, email, message = one_line(name), email.strip(), message.strip()
-    bad = []
-    if not name:
-        bad.append("name")
-    if not valid_email(email):
-        bad.append("email")
-    if not message:
-        bad.append("message")
+    values, bad = _values()
     if bad:
         return _error("Please add your name, a valid email, and a short message.", 400, tuple(bad))
-    # Optional scope fields from the quote-request form. service + target date
-    # get their own inquiry columns (so the inquiry→quote button can lift them
-    # into a project without re-typing); the rest fold into the message + email
-    # body so Odysseus inquiry_intake keeps parsing one plain-text block unchanged.
-    service, shoot_date = service.strip(), shoot_date.strip()
-    phone = phone.strip()[:40]
-    scope_label, _ = _contact_scope(service)
-    details = [
-        (lbl, v.strip())
-        for lbl, v in (
-            ("Project type", service),
-            ("Target date", shoot_date),
-            (scope_label, dish_count),
-            ("Usage / licensing", usage),
-            ("Budget range", budget),
+    try:
+        with db.tx() as con:
+            iid, job_ids = intake.accept(
+                con, values, key=key or None, notion=True, acknowledge=True
+            )
+    except intake.ReplayConflict:
+        return _error(
+            "This form was already sent with different details. Reload the page to send a new inquiry.",
+            409,
         )
-        if v.strip()
-    ]
-    full_message = message
-    if details:
-        full_message += "\n\n— Project details —\n" + "\n".join(f"{lbl}: {v}" for lbl, v in details)
-    with db.tx() as con:
-        iid, job_ids = intake.record(
-            con,
-            {
-                "name": name,
-                "email": email,
-                "business": business.strip() or None,
-                "message": full_message,
-                "service": service or None,
-                "shoot_date": shoot_date or None,
-                "phone": phone,
-                # Only a value from the fixed set reaches the column — anything else
-                # (a tampered POST, a stale option) stores NULL, so the rollup in
-                # admin/reports.py can trust every non-NULL row.
-                "referral_source": referral.strip()
-                if referral.strip() in _site_catalog.REFERRAL_SOURCES
-                else None,
-            },
-            notion=True,
-            acknowledge=True,
-        )
-    jobs.dispatch(job_ids)
-    # Counted only once the lead is safe: a failed save must not use up the retries.
-    security.inquiry_record(ip, security.INQUIRY_BUCKET_CONTACT)
-    log.info("inquiry %s received", iid)
-    return templates.TemplateResponse(
-        request,
-        "site/contact.html",
-        {
-            "sent": True,
-            "error": None,
-            "faqs": CONTACT_FAQS,
-            "faq_heading": "Good to know",
-        },
-    )
+    if job_ids:
+        jobs.dispatch(job_ids)
+        # Counted only once the lead is safe: a failed save must not use up the retries.
+        security.inquiry_record(ip, security.INQUIRY_BUCKET_CONTACT)
+        log.info("inquiry %s received", iid)
+    return _accepted()
 
 
 @router.api_route("/work", methods=["GET", "HEAD"], response_class=HTMLResponse)

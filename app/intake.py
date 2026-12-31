@@ -10,7 +10,14 @@ transaction, the same shape as ``jobs.stage``:
     jobs.dispatch(job_ids)
 """
 
+import hashlib
+import json
+import re
+import uuid
+
 from . import db, jobs, mailer
+
+KEY = re.compile(r"[A-Za-z0-9_-]{16,100}")
 
 COLUMNS = frozenset(
     {
@@ -46,3 +53,53 @@ def record(
     if notion:
         kinds.append("notion_sync_inquiry")
     return inquiry_id, [jobs.stage(con, kind, {"inquiry_id": inquiry_id}) for kind in kinds]
+
+
+class ReplayConflict(Exception):
+    """The same submission key arrived with a different stored request."""
+
+
+def new_key() -> str:
+    return uuid.uuid4().hex
+
+
+def valid_key(value: str) -> bool:
+    return bool(KEY.fullmatch(value))
+
+
+def request_digest(values: dict) -> str:
+    payload = json.dumps(values, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def accept(
+    con,
+    values: dict,
+    *,
+    key: str | None,
+    notion: bool = False,
+    acknowledge: bool = False,
+) -> tuple[int, list[int]]:
+    """Record one inquiry, or return the inquiry already stored for this key.
+
+    A missing key keeps the older client path and writes no receipt. An exact
+    replay returns the stored inquiry and no new jobs. A changed request raises
+    ReplayConflict and writes nothing.
+    """
+    digest = request_digest(values)
+    if key:
+        row = con.execute(
+            "SELECT inquiry_id, request_digest FROM intake_receipts WHERE operation_key=?",
+            (key,),
+        ).fetchone()
+        if row:
+            if row["request_digest"] != digest:
+                raise ReplayConflict
+            return row["inquiry_id"], []
+    inquiry_id, job_ids = record(con, values, notion=notion, acknowledge=acknowledge)
+    if key:
+        con.execute(
+            "INSERT INTO intake_receipts (operation_key, request_digest, inquiry_id) VALUES (?,?,?)",
+            (key, digest, inquiry_id),
+        )
+    return inquiry_id, job_ids

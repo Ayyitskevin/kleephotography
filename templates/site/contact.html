@@ -65,6 +65,7 @@
        line. A throttle blames no field, so nothing gets marked. #}
     {% macro invalid(key) %}{% if key in error_fields %}aria-invalid="true" aria-describedby="contact-error"{% endif %}{% endmacro %}
     <form method="post" action="/contact" class="stack-form contact-form">
+      <input type="hidden" name="operation_key" value="{{ operation_key }}">
       <label for="contact-name">Name
         <input id="contact-name" type="text" name="name" required autocomplete="name"
                value="{{ pf.name if pf.name is defined else '' }}" {{ invalid('name') }}></label>
