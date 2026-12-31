@@ -35,6 +35,12 @@ without an integration in between.
   Select an upcoming visit on either page to open that appointment inside its
   project, even for a second visit that day. Unassigned bookings open for review.
   The headline counts through 14 days ahead and the calendar marks the whole month.
+- **Shot plan** — open a project and choose **Shot plan** for a phone-friendly
+  or printable list, grouped by priority. Select individual suggestions for real
+  estate, portraits or food. Existing titles are skipped after ignoring case
+  and extra spaces. Review changes from another tab before adding more.
+  Use **Edit shot list** to change priorities, order, titles and notes. A planned
+  shot records what you intend to capture. It does not mark any work complete.
 - **Studio (the money side)** — proposals become contracts become Stripe invoices, with
   deposit/balance math and recurring-retainer plans that *draft* monthly work rather than
   auto-charging for it.

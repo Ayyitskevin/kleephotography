@@ -1,0 +1,76 @@
+.admin-shell .sr-plan {
+  max-width: 52rem;
+  overflow-wrap: anywhere;
+  padding-bottom: 8rem;
+}
+.sr-plan-top, .sr-plan-top .pgtop-actions, .sr-plan-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .65rem;
+}
+.sr-plan #planned, .sr-plan #suggestions { scroll-margin-top: 8rem; }
+.sr-plan .sr-plan-block { margin-top: 1.6rem; }
+.admin-shell .sr-plan-summary p a { text-decoration: underline; text-underline-offset: .2em; }
+.sr-plan-summary a[href="#suggestions"] { margin-left: .65rem; }
+.admin-shell .sr-plan-block h3 { margin-bottom: .35rem; }
+.sr .sr-plan-block h3 { color: var(--sr-amber); }
+.sr-plan #planned { width: fit-content; }
+.sr-plan .sr-plan-nav .sr-btn { min-height: 44px; }
+.sr-plan-option input:not(:disabled) + span strong { color: var(--sr-ink, inherit); }
+.admin-shell .sr-plan .sr-plan-option:has(input:disabled) { cursor: default; }
+.sr-plan .sr-plan-list { margin-top: .6rem; padding-left: 1.75rem; }
+.sr-plan .sr-plan-list li, .sr-plan .sr-plan-option {
+  border-bottom: 1px solid var(--sr-line-raised, currentColor);
+  padding: .85rem 0;
+}
+.sr-plan-list p { margin: .35rem 0 0; white-space: pre-wrap; }
+.sr-plan-list span, .sr-plan-option span span { display: block; font-size: .9rem; }
+.sr-plan .sr-plan-nav { margin: 1rem 0 1.5rem; }
+.sr-plan fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.sr-plan legend { font-weight: 600; }
+.admin-shell .sr-plan .sr-plan-option {
+  display: flex;
+  align-items: center;
+  gap: .9rem;
+  min-height: 48px;
+  margin: 0;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 1rem;
+  cursor: pointer;
+}
+.admin-shell .sr-plan-option input[type=checkbox] {
+  flex: none;
+  width: 1.2rem;
+  height: 1.2rem;
+  margin: 0;
+  accent-color: var(--sr-amber, auto);
+}
+.sr-plan form p { margin: 1rem 0; }
+.sr-plan-error { border-left: 3px solid var(--sr-amber, currentColor); padding: .7rem 1rem; }
+@media print {
+  .admin-shell > :not(.admin-col), .sr-plan-top, .sr-plan #suggestions,
+  .sr-plan-error, .sr-plan .sr-plan-summary a { display: none !important; }
+  body, .admin-shell, .admin-shell .admin-col, .admin-shell .sr-plan {
+    display: block !important;
+    background: white !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .sr-plan * { color: black !important; }
+  .sr-plan #planned { outline: none !important; }
+  .sr-plan li { break-inside: avoid; }
+  .sr-plan .sr-plan-list { list-style: none; padding-left: 1.5rem; }
+  .sr-plan li::before {
+    content: "";
+    float: left;
+    width: .8rem;
+    height: .8rem;
+    margin: .25rem 0 0 -1.5rem;
+    border: 1px solid currentColor;
+  }
+  .sr-plan h3 { break-after: avoid; }
+}

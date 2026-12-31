@@ -1,0 +1,35 @@
+import { expect } from '@playwright/test';
+import { test, scan } from './helpers.mjs';
+
+test('Prepare a listing shot plan, print the selected rows, then edit on the original job', async ({ page }, info) => {
+  await page.goto('/admin/login');
+  await page.getByLabel('Password', { exact: true }).fill('test-pw');
+  await page.getByRole('button', { name: 'Take the deck' }).click();
+  await expect(page).toHaveURL(/\/admin\/home$/);
+  const title = info.project.name + ' Existing opportunity';
+  const project = info.project.name === 'desktop' ? 1 : 2;
+  await page.goto('/admin/studio/projects/' + project);
+  await page.getByRole('link', { name: 'Shot plan · 0' }).press('Enter');
+  await expect(page.getByRole('heading', { name: title })).toBeVisible();
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Real Estate', exact: true }).click();
+  const front = page.getByRole('checkbox', { name: /Front elevation/ });
+  await expect(front).not.toBeChecked();
+  await front.press('Space');
+  await page.getByRole('checkbox', { name: /Outdoor living area/ }).check();
+  await scan(page, info, 'choose-shots');
+  await page.getByRole('button', { name: 'Add selected shots' }).click();
+  await expect(page.locator('.sr-plan-summary li')).toHaveCount(2);
+  await expect(page.locator('.sr-plan-summary')).toContainText('Must have · 1');
+  await expect(front).toBeDisabled();
+  await scan(page, info, 'shot-plan');
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByRole('heading', { name: title })).toBeVisible();
+  await expect(page.locator('#suggestions')).toBeHidden();
+  await expect(page.locator('.sr-plan-summary li')).toHaveCount(2);
+  await page.emulateMedia({ media: 'screen' });
+  await page.getByRole('link', { name: 'Edit shot list' }).click();
+  await expect(page).toHaveURL(new RegExp('/projects/' + project + '#project-shots$'));
+  const first = page.getByRole('textbox', { name: 'Shot', exact: true }).first();
+  await expect(first).toHaveValue('Front elevation from the approach');
+});

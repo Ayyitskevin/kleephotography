@@ -80,7 +80,7 @@
         <p class="muted">No open project tasks</p>
       {% endif %}
       <p><a href="/admin/tasks">Task board &rarr;</a></p>
-      <p><a href="#project-shots">Shot list · {{ shots|length }}</a></p>
+      <p><a href="/admin/studio/projects/{{ p.id }}/shots/plan">Shot plan · {{ shots|length }}</a> · <a href="#project-shots">Edit list</a></p>
       {% if delivery %}<a href="/admin/galleries/{{ delivery.gallery.id }}">Gallery · {{ delivery.ready }}/{{ delivery.total }} processed</a>{% endif %}
     </div>
   </div>

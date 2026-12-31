@@ -323,8 +323,9 @@
         <section class="panel" id="project-shots">
           <div class="panel-head">
             <h2>Shot list <span class="muted">{{ shots|length }} shot{{ "s" if shots|length != 1 }}</span></h2>
+            <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/projects/{{ p.id }}/shots/plan">View plan and suggested shots</a>
             <form method="post" action="/admin/studio/projects/{{ p.id }}/shots" class="inline-form">
-              <input type="text" name="title" placeholder="Shot (e.g. Plated hero, three-quarter)" required>
+              <input type="text" name="title" aria-label="New shot" placeholder="What to photograph" required>
               <select name="category" aria-label="Category">
                 <option value="">— category —</option>
                 {% for c in shot_categories %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
@@ -365,7 +366,7 @@
                 <option value="{{ pr }}" {% if s.priority == pr %}selected{% endif %}>{{ pr }}</option>
                 {% endfor %}
               </select></td>
-              <td><input type="text" form="shot-{{ s.id }}" name="note"
+              <td><input type="text" form="shot-{{ s.id }}" name="note" aria-label="Shot note"
                          value="{{ s.note or '' }}" placeholder="—"></td>
               <td><div class="row-actions">
                   <button type="submit" form="shot-{{ s.id }}" class="tiny">Save</button>
@@ -374,7 +375,7 @@
             {% endfor %}
           </table>
           </div>
-          {% else %}<p class="muted">No shots yet — build the menu-driven shot list before the shoot.</p>{% endif %}
+          {% else %}<p class="muted">Add a custom shot or choose suggestions for a listing, portrait or food shoot.</p>{% endif %}
         </section>
 
         <section class="panel">
