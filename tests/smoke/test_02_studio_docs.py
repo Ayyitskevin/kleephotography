@@ -1486,7 +1486,7 @@ def test_hermes_reminder_net_is_gone(admin):
     assert "Hermes" not in admin.get("/admin/settings").text
 
 
-def test_final_email_auto_advances_project(admin, monkeypatch):
+def test_gallery_email_preserves_project_stage(admin, monkeypatch):
     from app import mailer
 
     monkeypatch.setattr(mailer, "configured", lambda: True)
@@ -1520,31 +1520,24 @@ def test_final_email_auto_advances_project(admin, monkeypatch):
     )
     assert db.one("SELECT status FROM projects WHERE id=?", (pid,))["status"] == "session_planning"
 
-    # kind=final + project in pre-delivered state → auto-advance to 'project_closed'
-    admin.post(
-        f"/admin/galleries/{gid}/email",
-        data={**data, "email_kind": "final"},
-        follow_redirects=False,
-    )
-    assert db.one("SELECT status FROM projects WHERE id=?", (pid,))["status"] == "project_closed"
+    # A gallery can cover just the first visit. Even a final resend leaves
+    # the stage and its clock to the operator.
+    from app.admin.lookups import PROJECT_STATUSES
 
-    # already-'project_closed' → no churn (idempotent re-sends are fine)
-    admin.post(
-        f"/admin/galleries/{gid}/email",
-        data={**data, "email_kind": "final"},
-        follow_redirects=False,
-    )
-    assert db.one("SELECT status FROM projects WHERE id=?", (pid,))["status"] == "project_closed"
-
-    # 'archived' is NEVER auto-overwritten by a final-email — Kevin's archive
-    # signal is intentional and should survive a re-fire of the hand-off email.
-    db.run("UPDATE projects SET status='archived' WHERE id=?", (pid,))
-    admin.post(
-        f"/admin/galleries/{gid}/email",
-        data={**data, "email_kind": "final"},
-        follow_redirects=False,
-    )
-    assert db.one("SELECT status FROM projects WHERE id=?", (pid,))["status"] == "archived"
+    for status in PROJECT_STATUSES:
+        db.run(
+            "UPDATE projects SET status=?, stage_changed_at='2020-01-01' WHERE id=?", (status, pid)
+        )
+        for _ in range(2):
+            r = admin.post(
+                f"/admin/galleries/{gid}/email",
+                data={**data, "email_kind": "final"},
+                follow_redirects=False,
+            )
+            assert r.status_code == 303
+            assert tuple(
+                db.one("SELECT status,stage_changed_at FROM projects WHERE id=?", (pid,))
+            ) == (status, "2020-01-01")
 
     # final email on a gallery with NO linked project → just sends, no crash
     gid2 = db.run(

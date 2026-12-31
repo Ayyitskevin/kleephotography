@@ -157,3 +157,53 @@ def test_workflows_require_admin_and_valid_settings(studio):
     assert save(s, action="send").status_code == 422
     assert s.web.get(s.url + "?specialty=re&prep_days=1").status_code == 422
     assert not db.one("SELECT 1 FROM project_workflows")
+
+
+@pytest.mark.parametrize("second_visit", [False, True])
+def test_final_gallery_preserves_visits_tasks_and_invitation(studio, monkeypatch, second_visit):
+    from app import booking_links, mailer
+
+    s = studio
+    db.run("UPDATE clients SET email='agent@example.org' WHERE id=?", (s.cid,))
+    gid = db.run(
+        "INSERT INTO galleries (slug,title,pin,project_id,client_id,published) VALUES ('workflow-gallery','Daylight','1234',?,?,1)",
+        (s.a, s.cid),
+    )
+    db.run("UPDATE projects SET status='session_planning',gallery_id=? WHERE id=?", (gid, s.a))
+    a = visit(s, start="2020-06-02 19:00:00")
+    if second_visit:
+        b = visit(s, start="2099-01-12 23:00:00")
+    assert save(s).status_code == 303
+    db.run("UPDATE project_workflows SET started_at='2020-06-01' WHERE project_id=?", (s.a,))
+    workflows.sweep()
+    db.run(
+        """UPDATE tasks SET done=1 WHERE id IN
+          (SELECT task_id FROM project_workflow_steps WHERE project_id=? AND visit_id=? AND step IN ('prep','edit'))""",
+        (s.a, a),
+    )
+    assert sum(not t["done"] for t in tasks(s)) == (4 if second_visit else 1)
+    db.run("INSERT INTO tasks(title,project_id) VALUES ('Manual',?)", (s.a,))
+    before = [dict(t) for t in tasks(s)]
+    invite = booking_links.issue(s.a, s.eid).split("/")[-1]
+    sent = []
+    monkeypatch.setattr(mailer, "configured", lambda: True)
+    monkeypatch.setattr(mailer, "send", lambda *args: sent.append(args))
+    url = f"/admin/galleries/{gid}"
+    data = dict(to="agent@example.org", subject="Daylight", message="Photos")
+    for i, kind in enumerate(("proofing", "final", "final"), 1):
+        result = s.web.post(url + "/email", data=dict(data, email_kind=kind))
+        assert result.status_code == 303
+        workflows.sweep()
+        workflows.sweep()
+        assert [dict(t) for t in tasks(s)] == before
+        assert db.one("SELECT enabled FROM project_workflows WHERE project_id=?", (s.a,))[0]
+        assert booking_links.available(db.one, invite, s.eid)
+        assert len(sent) == i
+    if second_visit:
+        assert db.one("SELECT status FROM bookings WHERE id=?", (b,))[0] == "confirmed"
+    assert f'href="/admin/studio/projects/{s.a}">View project' in s.web.get(url).text
+    db.run("UPDATE projects SET gallery_id=? WHERE id=?", (gid, s.b))
+    assert ">View project</a>" not in s.web.get(url).text
+    db.run("UPDATE galleries SET client_id=NULL,project_id=NULL WHERE id=?", (gid,))
+    assert ">View project</a>" not in s.web.get(url).text
+    assert len(sent) == 3

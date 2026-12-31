@@ -34,6 +34,12 @@
 {% block admin_body %}
 <main class="admin-main gd-main">
 
+  {% if linked_project %}
+  <p class="muted">Sending this gallery leaves the project stage unchanged.
+    <a href="/admin/studio/projects/{{ linked_project.id }}">View project</a>
+  </p>
+  {% endif %}
+
   <!-- COVER -->
   <div class="gd-cover">
     {% if g.cover_asset_id %}

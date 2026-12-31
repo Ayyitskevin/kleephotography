@@ -494,6 +494,13 @@ def gallery_detail(request: Request, gallery_id: int):
             "client": client,
             "base_url": config.BASE_URL,
             "portal_favs": portal_favs,
+            "linked_project": db.one(
+                """SELECT p.id FROM projects p JOIN galleries g ON g.project_id=p.id
+                   WHERE g.id=? AND (g.client_id IS NULL OR g.client_id=p.client_id)
+                   AND NOT EXISTS (SELECT 1 FROM projects other
+                                   WHERE other.gallery_id=g.id AND other.id<>p.id)""",
+                (gallery_id,),
+            ),
             "argus_enabled": argus_analyze.is_enabled(),
             "argus_url": config.ARGUS_URL,
             "plutus_enabled": plutus_recommend.is_enabled(),
@@ -642,19 +649,6 @@ def plutus_recommend_now(gallery_id: int):
     return redirect_local(f"/admin/galleries/{gallery_id}")
 
 
-# Project statuses that pre-date 'delivered' on the studio pipeline. Sending
-# the "Final edits delivered" email auto-advances any of these → 'project_closed';
-# already-'project_closed' or 'archived' states are left alone (idempotent).
-_PRE_DELIVERED_STATUSES = (
-    "inquiry_received",
-    "consultation_call",
-    "proposal_sent",
-    "contract_signed",
-    "retainer_paid",
-    "session_planning",
-)
-
-
 @router.post("/galleries/{gallery_id}/email")
 def email_gallery(
     gallery_id: int,
@@ -684,20 +678,7 @@ def email_gallery(
         (g["project_id"], "other", gallery_id, to, subject),
     )
     log.info("delivery email sent for gallery %s (kind=%s)", gallery_id, email_kind)
-    # Auto-advance the linked project on the final hand-off email.
-    if email_kind == "final" and g["project_id"]:
-        p = db.one("SELECT status FROM projects WHERE id=?", (g["project_id"],))
-        if p and p["status"] in _PRE_DELIVERED_STATUSES:
-            db.run(
-                "UPDATE projects SET status='project_closed', "
-                "stage_changed_at=datetime('now') WHERE id=?",
-                (g["project_id"],),
-            )
-            log.info(
-                "project %s auto-advanced to 'project_closed' via final email (was %s)",
-                g["project_id"],
-                p["status"],
-            )
+    # One gallery may cover only part of a shoot. Stage changes belong in Studio.
     return redirect_local(f"/admin/galleries/{gallery_id}")
 
 
