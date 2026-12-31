@@ -19,7 +19,7 @@
   <p class="sr-hint">Navigation records no activity. The queue refreshes on each visit; skipping leaves the next action unchanged. With more than one eligible prospect, Next wraps from the last to the first and Previous wraps from the first to the last. Choose an explicit outcome below for work you actually did.</p>
   {% if prospect %}
     <section class="sr-card sr-followup-card" aria-labelledby="review-business">
-      <h2 id="review-business" tabindex="-1" data-prospect-focus>{{ prospect.business }}</h2>
+      <h2 id="review-business" tabindex="-1"{% if not history.expanded %} data-prospect-focus{% endif %}>{{ prospect.business }}</h2>
       <p>{{ {'needs_research': 'Needs research', 'potential_fit': 'Potential fit', 'not_fit': 'Not a fit'}.get(prospect.qualification, prospect.qualification) }}</p>
       <p class="sr-followup-notes">{{ prospect.notes }}</p>
       <p class="muted">Source: {{ prospect.source }}</p>

@@ -1,7 +1,6 @@
 """Dated prospect work and manual contact history. No provider or Inbox effects."""
 
 import datetime as dt
-import json
 import sqlite3
 import uuid
 from contextlib import closing, nullcontext
@@ -12,7 +11,7 @@ from fastapi.responses import HTMLResponse
 
 from .. import db, outreach, security
 from ..render import templates
-from ..sales import commands, rules
+from ..sales import commands, history, rules
 from . import prospect_context
 from . import studio as studio_mod
 
@@ -33,39 +32,13 @@ def _options() -> dict:
 
 
 def detail_context(prospect_id: int) -> dict:
-    tasks = [
-        dict(row)
-        for row in db.all_(
-            "SELECT * FROM tasks WHERE prospect_id=? ORDER BY id DESC", (prospect_id,)
-        )
-    ]
-    by_id = {task["id"]: task for task in tasks}
-    for task in tasks:
-        task["changes"] = []
-    for row in db.all_(
-        "SELECT a.action, a.created_at, a.diff_json, a.entity_id FROM audit_log a "
-        "JOIN tasks t ON t.id=a.entity_id "
-        "WHERE a.entity_type='prospect_task' AND t.prospect_id=? ORDER BY a.id DESC",
-        (prospect_id,),
-    ):
-        # Another tab may create a task between these read-only projections.
-        if row["entity_id"] not in by_id:
-            continue
-        by_id[row["entity_id"]]["changes"].append(
-            {
-                "action": row["action"],
-                "created_at": row["created_at"],
-                "diff": json.loads(row["diff_json"]) if row["diff_json"] else {},
-            }
-        )
-    contacts = [
-        dict(row)
-        for row in db.all_(
-            "SELECT * FROM prospect_contact_events WHERE prospect_id=? "
-            "ORDER BY occurred_on DESC, id DESC",
-            (prospect_id,),
-        )
-    ]
+    # Contact summaries use the date it happened, regardless of which page of
+    # recorded activity the operator is viewing.
+    latest = (
+        "SELECT occurred_on, channel, outcome FROM prospect_contact_events "
+        "WHERE prospect_id=? AND direction=? "
+    )
+    order = " ORDER BY occurred_on DESC, id DESC LIMIT 1"
     prospect = db.one("SELECT * FROM prospects WHERE id=?", (prospect_id,))
     return {
         **_options(),
@@ -78,20 +51,59 @@ def detail_context(prospect_id: int) -> dict:
             "JOIN projects p ON p.id=h.project_id WHERE h.prospect_id=?",
             (prospect_id,),
         ),
-        "pending_task": next((t for t in tasks if not t["done"] and not t["canceled_at"]), None),
-        "followup_history": tasks,
-        "contact_events": contacts,
-        "last_attempt": next((c for c in contacts if c["direction"] == "out"), None),
-        "last_reply": next(
-            (
-                c
-                for c in contacts
-                if c["direction"] == "in" and c["outcome"] in rules.REPLY_OUTCOMES
-            ),
-            None,
+        "pending_task": db.one(
+            "SELECT * FROM tasks WHERE prospect_id=? AND done=0 AND canceled_at IS NULL",
+            (prospect_id,),
+        ),
+        "last_attempt": db.one(latest + order, (prospect_id, "out")),
+        "last_reply": db.one(
+            latest + "AND outcome IN (?,?,?)" + order,
+            (prospect_id, "in", *rules.REPLY_OUTCOMES),
         ),
         "schedule_operation_key": str(uuid.uuid4()),
         "contact_operation_key": str(uuid.uuid4()),
+    }
+
+
+def history_context(request, prospect_id, *, review_query=""):
+    """Build only local GET links. Keep history options out of all write forms."""
+    params = request.query_params
+    page = history.page(
+        prospect_id,
+        kind=params.get("history", "all"),
+        channel=params.get("history_channel", ""),
+        before=params.get("history_before", ""),
+    )
+    root = "/admin/studio/prospects"
+    if review_query:
+        base = f"{root}/review-work{review_query}&prospect_id={prospect_id}&"
+    else:
+        context = prospect_context.review_context(request) or prospect_context.board_context(
+            request
+        )
+        query = context.get("review_query") or context.get("board_query", "")
+        base = f"{root}/{prospect_id}{query}" + ("&" if query else "?")
+
+    def link(kind, channel="", before=""):
+        options = {"history": kind}
+        if channel:
+            options["history_channel"] = channel
+        if before:
+            options["history_before"] = before
+        return base + urlencode(options) + "#prospect-history"
+
+    kind, channel = page["kind"], page["channel"]
+    return {
+        **page,
+        "expanded": any(k in params for k in ("history", "history_channel", "history_before")),
+        "filters": [(key, label, link(key)) for key, label in history.KINDS.items()],
+        "channels": [
+            (key, label, link("contact", key))
+            for key, label in {"": "All channels", **rules.CHANNELS}.items()
+        ],
+        "all_url": link("all"),
+        "newest_url": link(kind, channel),
+        "older_url": link(kind, channel, page["older"]) if page["older"] else None,
     }
 
 
@@ -221,6 +233,15 @@ def review_work(request: Request, review: str = "due", q: str = "", prospect_id:
         # An absent selection has no live position. Require an explicit next step.
         next_id = ids[0]
     query = "?" + urlencode({"review": review, "q": q})
+    headers = {"Cache-Control": "no-store"}
+    if position is not None:
+        context["history"] = history_context(request, selected, review_query=query)
+    elif request.headers.get("HX-Target") == "prospect-history" and selected is not None:
+        # A hold or completion removed this record during filtering. Replace the
+        # whole review so stale work forms do not remain active.
+        headers["HX-Redirect"] = (
+            f"/admin/studio/prospects/review-work{query}&prospect_id={selected}"
+        )
     return templates.TemplateResponse(
         request,
         "admin/prospect_review.html",
@@ -245,7 +266,7 @@ def review_work(request: Request, review: str = "due", q: str = "", prospect_id:
             "total": len(ids),
             "position": position + 1 if position is not None else None,
         },
-        headers={"Cache-Control": "no-store"},
+        headers=headers,
     )
 
 
