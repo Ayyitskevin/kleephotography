@@ -634,19 +634,41 @@
     applyFilter(box);
   });
 
-  /* data-snippet — inbox reply composer one-click snippets. Was an inline
-     script binding at page load; delegated because the composer now htmx-swaps
-     after every send. Clicking a chip drops its text into the closest form's
-     message textarea (appended after a space when it already has text) and
-     focuses it. */
+  // Keep only the last insertion in this editor. Discard it on typing or
+  // when HTMX replaces the thread. No browser storage or send action.
+  var snippetUndo = new WeakMap();
+  document.addEventListener("input", function (ev) {
+    var box = ev.target;
+    if (!snippetUndo.has(box)) return;
+    snippetUndo.delete(box);
+    box.closest("[data-inbox-editor]").querySelector("[data-snippet-undo]").hidden = true;
+  });
   document.addEventListener("click", function (ev) {
-    var chip = ev.target && ev.target.closest ? ev.target.closest("[data-snippet]") : null;
-    if (!chip) return;
-    var form = chip.closest("form");
-    var box = form && form.querySelector('textarea[name="message"]');
-    if (!box) return;
-    var t = chip.getAttribute("data-snippet");
-    box.value = box.value.trim() ? box.value.replace(/\s*$/, " ") + t : t;
+    var chip = ev.target.closest && ev.target.closest("[data-snippet], [data-snippet-undo], [data-select-reply]");
+    var editor = chip && chip.closest("[data-inbox-editor]");
+    if (!editor) return;
+    var box = editor.querySelector('textarea[name="message"]');
+    if (chip.hasAttribute("data-select-reply")) {
+      box.focus();
+      box.select();
+      return;
+    }
+    var undo = editor.querySelector("[data-snippet-undo]");
+    var before = box.value;
+    if (chip === undo) {
+      var saved = snippetUndo.get(box);
+      if (saved && saved.after === before) box.value = saved.before;
+      snippetUndo.delete(box);
+      undo.hidden = true;
+    } else {
+      var text = chip.getAttribute("data-snippet");
+      if (text && !before.trimEnd().endsWith(text)) {
+        box.value = before + (before && !/\s$/.test(before) ? " " : "") + text;
+        snippetUndo.set(box, { before: before, after: box.value });
+        undo.hidden = false;
+      }
+    }
     box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
   });
 })();

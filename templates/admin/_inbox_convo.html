@@ -3,6 +3,19 @@
    of admin/_inbox_frag.html — every inbox HX POST targets #ib-convo and
    outerHTML-swaps this whole pane. The include site owns the first line's
    indent — keep inner indentation in lockstep with inbox.html. #}<div class="ib-convo" id="ib-convo">
+    {% macro editor(starters, manual=false) %}
+      <div class="ib-editor" data-inbox-editor>
+        <div class="ib-snippets" role="group" aria-label="Add to reply">
+          {% for label, text in starters %}
+          <button type="button" class="ib-snippet" data-snippet="{{ text }}" title="{{ text }}">{{ label }}</button>
+          {% endfor %}
+          <button type="button" class="ib-snippet" data-snippet-undo hidden>Undo insertion</button>
+        </div>
+        <textarea class="ib-reply-msg" name="message" rows="5" aria-label="Reply text" autocomplete="off"
+                  {% if not manual %}required{% endif %} placeholder="Write your reply…"></textarea>
+        {% if manual %}<div><button type="button" class="ib-snippet" data-select-reply>Select text to copy</button></div>{% endif %}
+      </div>
+    {% endmacro %}
     {% if active %}
     {% set email_ok = active.can_email and mail_configured %}
     {% set sms_ok = active.can_sms and sms_configured %}
@@ -37,9 +50,18 @@
         <a class="sr-btn sr-btn--sm" href="mailto:{{ active.email }}?subject={{ active.reply_subject|urlencode }}">
           <span aria-hidden="true">✉</span> Reply by email
         </a>
-        <span class="ib-reply-note">Mail isn't configured — this opens your mail client instead.</span>
+        <span class="ib-reply-note">Opens your mail app. Copy your draft below before switching.</span>
+        {% elif active.phone %}
+        <span class="ib-reply-note">Texting is unavailable here. Copy your draft to your messaging app.</span>
         {% else %}
         <span class="ib-reply-note">No reachable channel on file — add an email or phone to reply.</span>
+        {% endif %}
+        {% if active.email or active.phone %}
+        <details class="ib-manual-draft">
+          <summary>Draft a reply</summary>
+          <p class="ib-reply-note">For manual copying. Nothing here is saved, sent or logged.</p>
+          {{ editor(active.reply_starters, manual=true) }}
+        </details>
         {% endif %}
       {% else %}
       <form method="post" action="/admin/inbox/{{ active.id }}/reply" class="ib-reply-form"
@@ -65,15 +87,9 @@
         {% endif %}
         {% if email_ok %}
         <input class="ib-reply-subj" type="text" name="subject" value="{{ active.reply_subject }}"
-               placeholder="Subject (email only)">
+               aria-label="Subject (email only)" placeholder="Subject (email only)">
         {% endif %}
-        <div class="ib-snippets">
-          <button type="button" class="ib-snippet" data-snippet="Thanks for reaching out — I'd love to help!">Thanks for reaching out!</button>
-          <button type="button" class="ib-snippet" data-snippet="Sounds great! What dates work for a shoot?">When works for you?</button>
-          <button type="button" class="ib-snippet" data-snippet="Putting a proposal together now — you'll have it within the hour.">Sending a proposal</button>
-        </div>
-        <textarea class="ib-reply-msg" name="message" rows="5" required
-                  placeholder="Write your reply…"></textarea>
+        {{ editor(active.reply_starters) }}
         <div class="ib-reply-foot">
           <span class="ib-reply-note">Manual send · logged to the thread</span>
           <button class="ib-reply-send" type="submit"><span aria-hidden="true">➤</span> Send reply</button>

@@ -141,6 +141,15 @@ def run(*, check=False):
                             ),
                         )
 
+        # Archived fixtures let us exercise the manual draft editor without
+        # adding work to the live queues used by other browser journeys.
+        for iid, service in ((901, "Real Estate"), (902, "Portraits")):
+            db.run(
+                """INSERT INTO inquiries(id,kind,name,email,service,message,shoot_date,dismissed_at)
+                   VALUES (?, 'contact', ?, ?, ?, 'Example inquiry', '2037-05-02', datetime('now'))""",
+                (iid, f"Example {service}", f"example-{iid}@fixture.example", service),
+            )
+
         with (
             patch.object(socket.socket, "connect", deny_connection),
             patch.object(socket.socket, "connect_ex", deny_connection),
