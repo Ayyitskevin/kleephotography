@@ -1,3 +1,4 @@
+{% from "admin/_prospect_reply.html" import reply_date %}
 {# Native forms are shared with the validation page so retry values stay intact. #}
 {% macro date_field(name, label, selected, id, required=false) %}
   <label class="sr-field" for="{{ id }}"><span class="sr-label">{{ label }}{% if required %} <span class="sr-req">*</span>{% endif %}</span>
@@ -168,7 +169,7 @@
       {% if prospect.contact_name or prospect.email or prospect.phone %}<div class="sr-followup-contact-details">{% if prospect.contact_name %}<p><strong>{{ prospect.contact_name }}</strong></p>{% endif %}{% if prospect.email %}<p>{{ prospect.email }}</p>{% endif %}{% if prospect.phone %}<p>{{ prospect.phone }}</p>{% endif %}</div>{% endif %}
       <dl class="sr-followup-recent">
         <div><dt>Last outgoing attempt</dt><dd>{% if last_attempt %}<time datetime="{{ last_attempt.occurred_on }}">{{ last_attempt.occurred_on }}</time> · {{ channels.get(last_attempt.channel, last_attempt.channel) }}<br>{{ outcomes.get(last_attempt.outcome, last_attempt.outcome) }}{% else %}None recorded{% endif %}</dd></div>
-        <div><dt>Last reported reply</dt><dd>{% if last_reply %}<time datetime="{{ last_reply.occurred_on }}">{{ last_reply.occurred_on }}</time> · {{ channels.get(last_reply.channel, last_reply.channel) }}<br>{{ outcomes.get(last_reply.outcome, last_reply.outcome) }}{% else %}None recorded{% endif %}</dd></div>
+        <div><dt>Last incoming reply</dt><dd>{% if last_reply %}{{ reply_date(last_reply.occurred_on, last_reply_age) }} · {{ channels.get(last_reply.channel, last_reply.channel) }}<br>{{ outcomes.get(last_reply.outcome, last_reply.outcome) }}{% else %}None recorded{% endif %}</dd></div>
       </dl>
       <details class="sr-followup-disclosure"><summary>Record contact</summary>
         {{ contact_form({'operation_key': contact_operation_key, 'direction': 'out', 'occurred_on': today, 'task_action': 'keep', 'task_id': pending_task.id if pending_task else '', 'version': pending_task.version if pending_task else ''}, '/admin/studio/prospects/' ~ prospect_id ~ '/contacts', pending_task) }}

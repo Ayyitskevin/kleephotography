@@ -1,4 +1,5 @@
 {% extends "admin/base_admin.html" %}
+{% from "admin/_prospect_reply.html" import reply_date %}
 {% block title %}Daily follow-ups · Mise{% endblock %}
 {% block admin_head %}<link rel="stylesheet" href="/static/studio-prospects.css?v={{ static_rev }}"><script src="/static/prospect-focus.js?v={{ static_rev }}" defer></script>{% endblock %}
 {% block topbar %}
@@ -38,7 +39,7 @@
         {% if p.task_id %}<p class="sr-followup-title">{{ p.title }}</p><p><span class="sr-badge{{ ' is-danger' if p.due_date < today else ' is-signal' if p.due_date == today else '' }}">{{ 'Overdue' if p.due_date < today else 'Due today' if p.due_date == today else 'Upcoming' }}</span> <time datetime="{{ p.due_date }}">{{ p.due_date }}</time></p>{% if p.qualification == 'not_fit' %}<p class="sr-hint">Not a fit · review this pending action.</p>{% endif %}
         {% else %}<p class="sr-badge{{ '' if p.linked_project_id else ' is-warn' }}">{{ 'Linked to project' if p.linked_project_id else 'Needs next step' }}</p><p>No next action scheduled.</p>{% if p.last_cancel_reason %}<p class="muted sr-followup-notes">Last cancellation: {{ p.last_cancel_reason }}</p>{% endif %}{% endif %}
         {% if p.linked_project_id %}<p><a href="/admin/studio/projects/{{ p.linked_project_id }}">Open linked project</a></p>{% endif %}
-        <dl class="sr-followup-recent sr-followup-recent--queue"><div><dt>Last outgoing attempt</dt><dd>{{ p.last_attempt_on or 'None recorded' }}</dd></div><div><dt>Last reported reply</dt><dd>{{ p.last_reply_on or 'None recorded' }}</dd></div></dl>
+        <dl class="sr-followup-recent sr-followup-recent--queue"><div><dt>Last outgoing attempt</dt><dd>{{ p.last_attempt_on or 'None recorded' }}</dd></div><div><dt>Last incoming reply</dt><dd>{{ reply_date(p.last_reply_on, p.last_reply_age) }}</dd></div></dl>
       </div>
       <div class="sr-prospect-actions">
         {% if filter == 'replies' %}

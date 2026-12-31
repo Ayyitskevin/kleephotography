@@ -784,6 +784,15 @@ changes from Waiting to Quiet. That is wording only: nothing closes or moves by 
 Each lane is ordered by the same line, and the longest-quiet prospects rise first among
 those with no next step.
 
+**Last incoming reply** on Quick actions, Daily follow-ups and the full
+record uses the date of the most recent incoming reply, conversation or decline.
+Its age counts studio calendar days. Calling a listing agent and talking with
+them counts as a conversation, but only an incoming contact can change this
+date. If none exists the field reads “None recorded.” The editable next step
+suggests a reply only while that prospect belongs in Replies to review.
+After you record an answer, it suggests following up on the conversation.
+No reminder is created until you choose a date and save it.
+
 **What happened?** Dropping or moving a card onto Outreach sent or In conversation
 opens a short form, if a contact could put the card there. Log contact in Quick actions
 opens the same form on any card, which is how second and third tries are recorded. One

@@ -30,6 +30,7 @@ test('Review a reported reply from the board and record the answer manually', as
   await page.getByRole('link', { name: 'Replies to review (1)' }).click();
   await expect(page.getByLabel('Find a prospect')).toHaveValue(name);
   await expect(page.locator('.sr-followup-row')).toContainText('Received a reply');
+  await expect(page.locator('.sr-followup-recent')).toContainText('2037-04-15 · today');
   await scan(page, info, 'replies-to-review');
   await page.getByRole('link', { name: 'Review reply for ' + name }).press('Enter');
   await expect(page.locator('#review-business')).toBeFocused();
@@ -40,6 +41,10 @@ test('Review a reported reply from the board and record the answer manually', as
   await expect(page.getByRole('heading', { name: 'No matching replies' })).toBeVisible();
   await page.goto(board);
   await expect(page.getByRole('link', { name: /Replies to review/ })).toHaveCount(0);
+  await page.getByLabel('Quick actions for ' + name).click();
+  await expect(page.locator('.pb-peek-facts')).toContainText('2037-04-15 · today');
+  await expect(page.getByLabel('Set a next step')).toHaveValue('Follow up on the conversation');
+  await scan(page, info, 'reply-after-outgoing');
 });
 
 test('Drafting explains missing details and only offers the saved recipient channel', async ({ page }, info) => {

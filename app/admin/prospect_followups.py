@@ -43,9 +43,14 @@ def detail_context(prospect_id: int) -> dict:
         f"SELECT p.*, {queries.LATEST_RESPONSE_SQL} AS latest_response_outcome FROM prospects p WHERE p.id=?",
         (prospect_id,),
     )
-    policy = outreach.read_index(studio_mod._today().isoformat())["prospects"].get(prospect_id)
+    options = _options()
+    policy = outreach.read_index(options["today"])["prospects"].get(prospect_id)
+    last_reply = db.one(
+        latest + "AND outcome IN (?,?,?)" + order,
+        (prospect_id, "in", *rules.REPLY_OUTCOMES),
+    )
     return {
-        **_options(),
+        **options,
         "outreach": policy,
         "draft_options": rules.draft_options(
             dict(prospect), policy, prospect["latest_response_outcome"]
@@ -63,10 +68,10 @@ def detail_context(prospect_id: int) -> dict:
             (prospect_id,),
         ),
         "last_attempt": db.one(latest + order, (prospect_id, "out")),
-        "last_reply": db.one(
-            latest + "AND outcome IN (?,?,?)" + order,
-            (prospect_id, "in", *rules.REPLY_OUTCOMES),
-        ),
+        "last_reply": last_reply,
+        "last_reply_age": rules.reply_age(last_reply["occurred_on"], options["today"])
+        if last_reply
+        else None,
         "schedule_operation_key": str(uuid.uuid4()),
         "contact_operation_key": str(uuid.uuid4()),
     }
@@ -163,11 +168,7 @@ def _queue_rows(filter, q, *, connection=None, today=None):
         f"{queries.LATEST_RESPONSE_SQL} AS latest_response_outcome, "
         "(SELECT x.cancel_reason FROM tasks x WHERE x.prospect_id=p.id "
         "ORDER BY x.id DESC LIMIT 1) AS last_cancel_reason, "
-        "(SELECT MAX(c.occurred_on) FROM prospect_contact_events c "
-        "WHERE c.prospect_id=p.id AND c.direction='out') AS last_attempt_on, "
-        "(SELECT MAX(c.occurred_on) FROM prospect_contact_events c "
-        "WHERE c.prospect_id=p.id AND c.direction='in' "
-        "AND c.outcome IN ('reply_received','conversation','not_interested')) AS last_reply_on "
+        f"{queries.CONTACT_DATES_SQL} "
         + source
         + where
         + " ORDER BY (t.due_date IS NULL), t.due_date ASC, p.id ASC"
@@ -187,12 +188,14 @@ def followup_queue(request: Request, filter: str = "due", q: str = "", page: int
     if filter not in prospect_context.REVIEW_QUEUES and filter not in {"held", "all"}:
         filter = "due"
     q = q.strip()[:200]
-    rows = _queue_rows(filter, q)
+    options = _options()
+    rows = _queue_rows(filter, q, today=options["today"])
     # Filter before pagination so held rows never crowd active work off a page.
     total = len(rows)
     page = min(max(1, page), max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE))
     rows = rows[(page - 1) * PAGE_SIZE : page * PAGE_SIZE]
     for row in rows:
+        row["last_reply_age"] = rules.reply_age(row["last_reply_on"], options["today"])
         row["draft_options"] = rules.draft_options(
             row, row["outreach"], row["latest_response_outcome"]
         )
@@ -200,7 +203,7 @@ def followup_queue(request: Request, filter: str = "due", q: str = "", page: int
         request,
         "admin/prospect_followups.html",
         {
-            **_options(),
+            **options,
             "prospects": [dict(row) for row in rows],
             "review_queues": prospect_context.REVIEW_QUEUES,
             "total": total,
