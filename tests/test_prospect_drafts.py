@@ -613,3 +613,87 @@ def test_upgrade_preserves_existing_history_and_is_repeatable(tmp_path, monkeypa
     db.migrate()
     assert effects() == before and not drafts()
     assert not db.all_("PRAGMA foreign_key_check")
+
+
+@pytest.mark.parametrize(
+    "case,reason",
+    [
+        ("missing", "Add an email address or phone number"),
+        ("only_call", "Email and text are excluded"),
+        ("no_number", "no phone number is recorded"),
+        ("no_address", "no email address is recorded"),
+        ("declined", "Last response was Not interested"),
+        ("closed", "Marked Not a fit"),
+    ],
+)
+def test_draft_readiness_agrees_across_the_sales_workflow(admin, case, reason):
+    pid = prospect(
+        email="" if case in {"missing", "no_address"} else "demo@fixture.example",
+        phone="" if case in {"missing", "no_number"} else "8285550199",
+    )
+    db.run(
+        "INSERT INTO tasks (title,prospect_id,due_date) VALUES ('Review',?,'2000-01-01')", (pid,)
+    )
+    if case in {"only_call", "no_number", "no_address"}:
+        db.run(
+            """INSERT INTO prospect_outreach_preferences
+                  (prospect_id,mode,email_blocked,sms_blocked,reason,version,last_command_digest)
+                  VALUES (?, 'active',?,?,'Fixture',1,'fixture')""",
+            (pid, case != "no_address", case != "no_number"),
+        )
+    elif case == "declined":
+        event(pid, direction="in", outcome="not_interested")
+    elif case == "closed":
+        db.run("UPDATE prospects SET qualification='not_fit' WHERE id=?", (pid,))
+    before = effects()
+    for path, label in (
+        (f"/{pid}/peek", "Prepare draft"),
+        ("/follow-ups", "Prepare message"),
+        (f"/review-work?review=due&prospect_id={pid}", "Prepare message in a new tab"),
+    ):
+        page = admin.get(ROOT + path)
+        assert page.status_code == 200 and reason in page.text
+        assert label not in page.text
+    page = admin.get(f"{ROOT}/{pid}/drafts")
+    assert reason in page.text and "Saved drafts" in page.text
+    assert 'name="channel" required disabled' in page.text
+    assert 'type="submit" disabled>Prepare draft' in page.text
+    assert effects() == before and not drafts()
+
+
+def test_unavailable_channel_does_not_silently_change_after_a_stale_preview(admin):
+    pid = prospect()
+    url = f"{ROOT}/{pid}/drafts"
+    assert admin.get(url).context["values"]["channel"] == "email"
+    db.run(
+        """INSERT INTO prospect_outreach_preferences
+              (prospect_id,mode,email_blocked,reason,version,last_command_digest)
+              VALUES (?, 'active',1,'Fixture',1,'fixture')""",
+        (pid,),
+    )
+    before = effects()
+    stale = admin.post(url + "/preview", data=inputs(personalization="Twilight photos"))
+    assert stale.status_code == 409 and "Twilight photos" in stale.text
+    assert '<option value="" selected disabled>Choose a channel' in stale.text
+    assert '<option value="email"' not in stale.text
+    assert '<option value="sms" selected' not in stale.text
+    fresh = admin.get(url)
+    assert fresh.context["draft_options"]["channels"] == ["sms"]
+    assert '<option value="sms" selected' in fresh.text
+    assert "Prepare draft" in admin.get(f"{ROOT}/{pid}/peek").text
+    assert effects() == before and not drafts()
+
+
+def test_saved_message_remains_reviewable_when_both_channels_are_excluded(admin):
+    pid = prospect()
+    saved = create(admin, pid)
+    db.run(
+        """INSERT INTO prospect_outreach_preferences
+              (prospect_id,mode,email_blocked,sms_blocked,reason,version,last_command_digest)
+              VALUES (?, 'active',1,1,'Fixture',1,'fixture')""",
+        (pid,),
+    )
+    page = admin.get(f"{ROOT}/{pid}/drafts")
+    assert 'type="submit" disabled>Prepare draft' in page.text
+    assert saved.url.path in page.text
+    assert 'data-draft-copy="body" disabled' in admin.get(saved.url.path).text

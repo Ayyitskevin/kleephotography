@@ -116,10 +116,10 @@
 
   <div class="pb-peek-links">
     <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/{{ card.id }}{{ board_query }}#prospect-activity">Open full record</a>
-    {% if card.can_draft %}
+    {% if card.draft_options.channels %}
     <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/{{ card.id }}/drafts" target="_blank" rel="noopener" title="Opens an editable draft starter; does not send">Prepare draft{% if card.draft_count %} ({{ card.draft_count }}){% endif %} <svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-external"/></svg></a>
     {% else %}
-    <span class="pb-peek-note muted">Drafting unavailable while {{ 'on hold' if card.outreach.held else 'closed' }}.</span>
+    <span class="pb-peek-note muted">{{ card.draft_options.reason }}</span>
     {% endif %}
     {% if card.linked_project_id %}
     <a class="sr-btn sr-btn--sm" href="/admin/studio/projects/{{ card.linked_project_id }}">Open linked project <svg class="sr-icon sr-icon--sm" aria-hidden="true"><use href="/static/icons.svg?v={{ static_rev }}#i-arrow-r"/></svg></a>

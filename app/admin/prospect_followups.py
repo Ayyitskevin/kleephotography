@@ -39,12 +39,19 @@ def detail_context(prospect_id: int) -> dict:
         "WHERE prospect_id=? AND direction=? "
     )
     order = " ORDER BY occurred_on DESC, id DESC LIMIT 1"
-    prospect = db.one("SELECT * FROM prospects WHERE id=?", (prospect_id,))
+    prospect = db.one(
+        f"SELECT p.*, {queries.LATEST_RESPONSE_SQL} AS latest_response_outcome FROM prospects p WHERE p.id=?",
+        (prospect_id,),
+    )
+    policy = outreach.read_index(studio_mod._today().isoformat())["prospects"].get(prospect_id)
     return {
         **_options(),
-        "outreach": outreach.read_index(studio_mod._today().isoformat())["prospects"].get(
-            prospect_id
-        ),
+        "outreach": policy,
+        "draft_options": rules.draft_options(
+            dict(prospect), policy, prospect["latest_response_outcome"]
+        )
+        if prospect and policy
+        else None,
         "prospect": dict(prospect) if prospect else None,
         "handoff": db.one(
             "SELECT h.*, p.title AS project_title FROM prospect_handoffs h "
@@ -153,6 +160,7 @@ def _queue_rows(filter, q, *, connection=None, today=None):
     args = (q, today) if filter in {"due", "upcoming"} else (q,)
     query = (
         "SELECT p.*, t.id AS task_id, t.title, t.due_date, t.version, h.project_id AS linked_project_id, "
+        f"{queries.LATEST_RESPONSE_SQL} AS latest_response_outcome, "
         "(SELECT x.cancel_reason FROM tasks x WHERE x.prospect_id=p.id "
         "ORDER BY x.id DESC LIMIT 1) AS last_cancel_reason, "
         "(SELECT MAX(c.occurred_on) FROM prospect_contact_events c "
@@ -184,6 +192,10 @@ def followup_queue(request: Request, filter: str = "due", q: str = "", page: int
     total = len(rows)
     page = min(max(1, page), max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE))
     rows = rows[(page - 1) * PAGE_SIZE : page * PAGE_SIZE]
+    for row in rows:
+        row["draft_options"] = rules.draft_options(
+            row, row["outreach"], row["latest_response_outcome"]
+        )
     return templates.TemplateResponse(
         request,
         "admin/prospect_followups.html",

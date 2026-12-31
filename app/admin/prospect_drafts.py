@@ -267,16 +267,14 @@ def _page(
                         }
                     )
                 )
+        options = rules.draft_options(
+            current["prospect"],
+            current.get("outreach", {}),
+            (current.get("latest_response") or {}).get("outcome"),
+        )
         if values is None:
-            policy = current.get("outreach", {})
-            available = [
-                c
-                for c, field in (("email", "email"), ("sms", "phone"))
-                if current["prospect"][field] and c not in policy.get("blocked", [])
-            ]
-            preferred = policy.get("preferred_channel")
             values = {
-                "channel": preferred if preferred in available else next(iter(available), "email"),
+                "channel": options["default"],
                 "purpose": "introduction",
                 "reference_event_id": "",
                 "personalization": "",
@@ -289,6 +287,7 @@ def _page(
         {
             "prospect_id": prospect_id,
             "current": current,
+            "draft_options": options,
             "outreach": current.get("outreach"),
             "context": state,
             "values": values,

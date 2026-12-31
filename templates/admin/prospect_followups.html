@@ -46,7 +46,12 @@
         {% else %}
         <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/{{ p.id }}#prospect-activity">{{ 'Review follow-up' if p.task_id else 'Plan next action' }}<span class="sr-followup-sr-only"> for {{ p.business }}</span></a>
         {% endif %}
-        {% if not p.outreach.held %}<a href="/admin/studio/prospects/{{ p.id }}/drafts">Prepare message<span class="sr-followup-sr-only"> for {{ p.business }}</span></a>{% endif %}<a href="/admin/studio/prospects/{{ p.id }}/outreach">Outreach preferences<span class="sr-followup-sr-only"> for {{ p.business }}</span></a></div>
+        {% if p.draft_options.channels %}
+        <a href="/admin/studio/prospects/{{ p.id }}/drafts">Prepare message<span class="sr-followup-sr-only"> for {{ p.business }}</span></a>
+        {% elif not p.outreach.held %}
+        <span class="sr-hint">{{ p.draft_options.reason }}</span>
+        {% endif %}
+        <a href="/admin/studio/prospects/{{ p.id }}/outreach">Outreach preferences<span class="sr-followup-sr-only"> for {{ p.business }}</span></a></div>
     </li>
   {% else %}
     {% if filter == 'replies' %}

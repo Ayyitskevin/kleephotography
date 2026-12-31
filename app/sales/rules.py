@@ -387,6 +387,34 @@ def short_date(value: str) -> str:
     return f"{day:%a %b} {day.day}"
 
 
+def draft_options(prospect: dict, policy: dict, response: str | None) -> dict:
+    """Explain new draft availability. Saving and copying still recheck current state."""
+    channels = []
+    if policy.get("held"):
+        reason = policy["label"] + ". Review outreach preferences."
+    elif prospect["qualification"] == "not_fit":
+        reason = "Marked Not a fit. Review the prospect before drafting."
+    elif response == "not_interested":
+        reason = "Last response was Not interested. Review contact history."
+    else:
+        contacts = {"email": prospect["email"].strip(), "sms": prospect["phone"].strip()}
+        blocked = policy.get("blocked", ())
+        channels = [key for key, recipient in contacts.items() if recipient and key not in blocked]
+        if channels:
+            reason = ""
+        elif all(key in blocked for key in contacts):
+            reason = "Email and text are excluded. Review outreach preferences."
+        elif "email" in blocked:
+            reason = "Email is excluded and no phone number is recorded for texts."
+        elif "sms" in blocked:
+            reason = "Texts are excluded and no email address is recorded."
+        else:
+            reason = "Add an email address or phone number to prepare a message."
+    preferred = policy.get("preferred_channel")
+    default = preferred if preferred in channels else next(iter(channels), "")
+    return {"channels": channels, "reason": reason, "default": default}
+
+
 def reply_for_review(facts: dict, *, held: bool) -> bool:
     """The newest contact is a reply worth reviewing, regardless of task dates."""
     return (

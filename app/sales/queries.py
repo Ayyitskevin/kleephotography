@@ -10,7 +10,15 @@ from . import rules
 
 MAX_CARDS_PER_LANE = 100
 
-_PROSPECT_BOARD_SQL = """
+# This expression expects the same prospects alias in each list and detail query.
+LATEST_RESPONSE_SQL = """(SELECT c.outcome
+          FROM prospect_contact_events c
+         WHERE c.prospect_id = p.id
+           AND c.outcome IN ('conversation', 'reply_received', 'not_interested')
+         ORDER BY c.occurred_on DESC, c.id DESC
+         LIMIT 1)"""
+
+_PROSPECT_BOARD_SQL = f"""
 SELECT p.*,
        t.id AS task_id,
        t.title AS task_title,
@@ -29,12 +37,7 @@ SELECT p.*,
            AND c.outcome IN ('conversation', 'reply_received', 'not_interested')
          ORDER BY c.occurred_on DESC, c.id DESC
          LIMIT 1) AS last_reply_on,
-       (SELECT c.outcome
-          FROM prospect_contact_events c
-         WHERE c.prospect_id = p.id
-           AND c.outcome IN ('conversation', 'reply_received', 'not_interested')
-         ORDER BY c.occurred_on DESC, c.id DESC
-         LIMIT 1) AS latest_response_outcome,
+       {LATEST_RESPONSE_SQL} AS latest_response_outcome,
        lc.occurred_on AS last_contact_on,
        lc.direction AS last_contact_direction,
        lc.channel AS last_contact_channel,
@@ -216,9 +219,5 @@ def prospect_card_detail(prospect_id: int, *, today: str, connection=None) -> di
             return None
         policy = outreach.index(con, today)["prospects"][prospect_id]
         card = _enrich_card(dict(row), policy, today)
-        card["can_draft"] = (
-            not policy["held"]
-            and card["qualification"] != "not_fit"
-            and (card.get("latest_response_outcome") or "") != "not_interested"
-        )
+        card["draft_options"] = rules.draft_options(card, policy, card["latest_response_outcome"])
         return card
