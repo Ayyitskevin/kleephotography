@@ -326,6 +326,7 @@ body.sr.sr-admin .sr-job .panel-head { flex-wrap: wrap; gap: 10px; }
 body.sr.sr-admin .sr-job-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 24px; }
 body.sr.sr-admin .sr-job-grid h3 { font-size: var(--sr-t-sm); margin: 0 0 12px; color: var(--sr-ink-soft); }
 body.sr.sr-admin .sr-job-grid p, body.sr.sr-admin .sr-job-grid details { margin: 6px 0 12px; }
+body.sr.sr-admin .sr-job-grid [id^="visit-"] { scroll-margin-top: 7rem; }
 body.sr.sr-admin .sr-job-grid summary { cursor: pointer; }
 body.sr.sr-admin .sr-job-grid dl { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 6px 10px; }
 body.sr.sr-admin .sr-job-grid dt { color: var(--sr-ink-mute); }

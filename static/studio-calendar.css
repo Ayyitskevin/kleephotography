@@ -1,0 +1,33 @@
+/* Keep long listing names inside their own day. */
+.cal-top .cal-lead { flex-wrap: wrap; }
+.cal-top .cal-monthnav a {
+  display: inline-grid;
+  place-items: center;
+  min-width: 40px;
+  min-height: 40px;
+}
+.cal-main .cal-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); grid-auto-rows: minmax(6rem, auto); }
+.cal-main .cal-date-label { display: none; }
+.cal-main .cal-event {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  font-size: .78rem;
+}
+.cal-main .cal-event:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+/* On phones the same links form a chronological list of active days. */
+@media (max-width: 900px) {
+  .cal-main .cal-no-events, .cal-main .cal-dow, .cal-main .cal-cell-num span { display: none; }
+  .cal-main .cal-grid { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+  .cal-main .cal-cell { padding: 12px; }
+  .cal-main .cal-cell-num { justify-content: flex-start; }
+  .cal-main .cal-date-label { display: block; font-size: .9rem; }
+  .cal-main .cal-event {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: .94rem;
+  }
+}

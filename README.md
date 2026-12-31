@@ -31,7 +31,9 @@ without an integration in between.
   and licensing rights.
 - **Studio schedule** — Home lists each confirmed visit in studio time through
   the next seven days. A project date is labeled separately when it has no matching
-  visit that day. Use the visit to open the job or review an unlinked booking.
+  visit that day. Calendar uses the same dates in a month grid or a list on phones.
+  Select an upcoming visit on either page to open that appointment inside its
+  project, even for a second visit that day. Unassigned bookings open for review.
   The headline counts through 14 days ahead and the calendar marks the whole month.
 - **Studio (the money side)** — proposals become contracts become Stripe invoices, with
   deposit/balance math and recurring-retainer plans that *draft* monthly work rather than

@@ -152,13 +152,14 @@ def test_gallery_failures_take_priority_and_read_only_links_work_in_both_themes(
     assert db.one("SELECT status FROM assets WHERE gallery_id=?", (gallery,))[0] == "failed"
 
 
-def test_home_keeps_two_confirmed_visits_and_deduplicates_the_project_date(job):
+def test_home_keeps_two_confirmed_visits_and_deduplicates_the_project_date(job, monkeypatch):
+    monkeypatch.setattr(studio, "_today", lambda: dt.date(2099, 12, 30))
     client, url, cid, pid, et = job
-    db.run("UPDATE projects SET shoot_date='2026-12-31' WHERE id=?", (pid,))
-    _booking(cid, pid, et, "Daytime visit", "2026-12-31")
-    twilight = _booking(None, pid, et, "", "2027-01-01")
+    db.run("UPDATE projects SET shoot_date='2099-12-31' WHERE id=?", (pid,))
+    daytime = _booking(cid, pid, et, "Daytime visit", "2099-12-31")
+    twilight = _booking(None, pid, et, "", "2100-01-01")
     db.run(
-        """UPDATE bookings SET start_utc='2027-01-01 00:00:00', end_utc='2027-01-01 01:00:00',
+        """UPDATE bookings SET start_utc='2100-01-01 00:00:00', end_utc='2100-01-01 01:00:00',
               notes='AERIAL PASS' WHERE id=?""",
         (twilight,),
     )
@@ -169,7 +170,7 @@ def test_home_keeps_two_confirmed_visits_and_deduplicates_the_project_date(job):
         (31, 1, False),
         (31, 1, True),
     ]
-    assert [c["url"] for c in cards] == [url + "#job-heading"] * 2
+    assert [c["url"] for c in cards] == [f"{url}#visit-{daytime}", f"{url}#visit-{twilight}"]
     assert page.context["mini_cal"]["shoot_days"] == {31}
     assert "2 confirmed visits" in page.text and "7:00 PM EST" in page.text
     assert "Property address missing" in page.text
@@ -263,3 +264,57 @@ def test_listing_intake_hints_are_per_visit_and_never_imply_clearance(job):
     portrait = client.get(url)
     assert "Not recorded for this visit" not in portrait.text
     assert "Property address" not in portrait.text
+
+
+def test_calendar_shares_home_visits_without_double_counting_a_listing(job, monkeypatch):
+    monkeypatch.setattr(studio, "_today", lambda: dt.date(2099, 12, 30))
+    client, url, cid, pid, et = job
+    db.run("UPDATE projects SET shoot_date='2099-12-31' WHERE id=?", (pid,))
+    daytime = _booking(cid, pid, et, "Daylight", "2099-12-31")
+    late = _booking(None, pid, et, "Twilight", "2100-01-01")
+    db.run(
+        """UPDATE bookings SET start_utc='2100-01-01 00:00:00', end_utc='2100-01-01 01:00:00'
+           WHERE id=?""",
+        (late,),
+    )
+    _booking(cid, pid, et, "Cancelled", "2099-12-31", "cancelled")
+    other = db.run(
+        "INSERT INTO projects(client_id,title,shoot_date) VALUES (?,'Other property','2099-12-31')",
+        (cid,),
+    )
+    grid = client.get("/admin/calendar?year=2099&month=12")
+    events = next(c["events"] for c in grid.context["cells"] if c["day"] == 31)
+    assert [r["url"] for r in events] == [
+        f"{url}#visit-{daytime}",
+        f"{url}#visit-{late}",
+        f"/admin/studio/projects/{other}#job-heading",
+    ]
+    assert [r["label"][:5] for r in events[:2]] == ["08:00", "19:00"]
+    assert "Project date · Other property" in events[2]["label"]
+    assert "Side gate" not in grid.text and "Ask Sam" not in grid.text
+    assert not client.get("/admin/calendar?year=2100&month=1").context["has_events"]
+    assert len(client.get("/admin/home").context["horizon_shoots"]) == 3
+
+
+def test_calendar_links_unassigned_visits_and_escapes_booking_names(job):
+    client, _, cid, pid, et = job
+    bid = _booking(None, None, et, "", "2026-12-30")
+    db.run("UPDATE bookings SET name='Agent <example>' WHERE id=?", (bid,))
+    grid = client.get("/admin/calendar")
+    rows = next(c["events"] for c in grid.context["cells"] if c["day"] == 30)
+    assert len(rows) == 1
+    assert rows[0]["url"] == f"/admin/scheduling/booking/{bid}/link"
+    assert "Agent &lt;example&gt;" in grid.text
+    assert client.get(rows[0]["url"]).status_code == 200
+
+
+def test_calendar_past_bookings_open_the_job_even_when_history_is_collapsed(job):
+    client, url, cid, pid, et = job
+    old = _booking(cid, pid, et, "Past", "2000-01-01")
+    db.run("UPDATE bookings SET start_utc='2000-01-01T01:30:00Z' WHERE id=?", (old,))
+    _booking(cid, pid, et, "More recent", "2001-01-01")
+    grid = client.get("/admin/calendar?year=1999&month=12")
+    entries = next(c["events"] for c in grid.context["cells"] if c["day"] == 31)
+    assert [e["url"] for e in entries] == [url + "#job-heading"]
+    assert entries[0]["label"].startswith("20:30 ")
+    assert not client.get("/admin/calendar?year=2000&month=1").context["has_events"]
