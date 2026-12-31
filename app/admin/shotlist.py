@@ -1,6 +1,6 @@
 """Shot lists per project (Domain F, slice 1) — Mise-local, studio-only.
 
-The menu-driven shot list Kevin builds before an F&B shoot: what we're shooting,
+The shot list for each project, with optional starting points by specialty,
 grouped by category and triaged by priority. LOCAL ONLY for now (Kevin: "Mise
 owns, local for now") — there is no Notion sync in this slice. Odysseus'
 preshoot_pack reads its own Notion shotlist DS; pushing these rows up to Notion
@@ -10,17 +10,22 @@ Every mutation (create / update / soft-delete) writes through db.tx() so the row
 change and its audit_log entry (entity_type='shot_list') commit together, exactly
 like press.py / licenses.py. Soft-delete sets deleted_at; nothing here hard-deletes.
 
-Routes hang off /admin/studio and all redirect back to the owning project page —
-the shot list has no standalone index; it lives inside project_detail.
+The project editor and the phone-friendly plan use the same rows and audit path.
 """
 
+import hashlib
+import json
 import logging
+from contextlib import closing
+from typing import NamedTuple
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
-from .. import audit, db, security
+from .. import audit, db, security, specialties
+from ..redirects import redirect_local
+from ..render import templates
 from ..usage_vocab import SHOT_CATEGORIES, SHOT_PRIORITIES
 from .lookups import get_project
 
@@ -74,29 +79,34 @@ async def create_shot(request: Request, project_id: int):
 def _create_shot(form, project_id: int):
     new = _parse_form(form)
     with db.tx() as con:
-        cur = con.execute(
-            """INSERT INTO shot_list (project_id, title, category, priority,
-                                      sort_order, note)
-               VALUES (?,?,?,?,?,?)""",
-            (
-                project_id,
-                new["title"],
-                new["category"],
-                new["priority"],
-                new["sort_order"],
-                new["note"],
-            ),
-        )
-        sid = cur.lastrowid
-        audit.log(
-            con,
-            "shot_list",
-            sid,
-            "create",
-            diff={**{k: new[k] for k in _FIELDS if new[k] is not None}, "project_id": project_id},
-        )
+        sid = _insert_shot(con, project_id, new)
     log.info("shot %s created on project %s (priority=%s)", sid, project_id, new["priority"])
     return RedirectResponse(f"/admin/studio/projects/{project_id}", status_code=303)
+
+
+def _insert_shot(con, project_id, new):
+    cur = con.execute(
+        """INSERT INTO shot_list (project_id, title, category, priority,
+                                  sort_order, note)
+           VALUES (?,?,?,?,?,?)""",
+        (
+            project_id,
+            new["title"],
+            new["category"],
+            new["priority"],
+            new["sort_order"],
+            new["note"],
+        ),
+    )
+    sid = cur.lastrowid
+    audit.log(
+        con,
+        "shot_list",
+        sid,
+        "create",
+        diff={**{k: new[k] for k in _FIELDS if new[k] is not None}, "project_id": project_id},
+    )
+    return sid
 
 
 @router.post("/shots/{shot_id}")
@@ -143,3 +153,132 @@ def delete_shot(shot_id: int):
         )
     log.info("shot %s soft-deleted", shot_id)
     return RedirectResponse(f"/admin/studio/projects/{d['project_id']}", status_code=303)
+
+
+class Suggestion(NamedTuple):
+    key: str
+    title: str
+    category: str
+    priority: str
+
+
+# Studio suggestions only. A specialty, booking or prior job is never an order.
+_STARTERS = {
+    "re": (
+        Suggestion("front", "Front elevation from the approach", "Exterior", "must"),
+        Suggestion("living", "Living room and adjoining spaces", "Interior", "must"),
+        Suggestion("kitchen", "Kitchen and dining layout", "Interior", "must"),
+        Suggestion("primary", "Primary bedroom", "Interior", "must"),
+        Suggestion("bath", "Primary bath", "Interior", "must"),
+        Suggestion("rear", "Rear elevation and yard", "Exterior", "want"),
+        Suggestion("outdoor", "Outdoor living area and view", "Outdoor living", "want"),
+        Suggestion("feature", "Distinctive finish or architectural detail", "Detail", "if-time"),
+    ),
+    "pl": (
+        Suggestion("headshot", "Clean headshot, eyes to camera", "Headshot", "must"),
+        Suggestion("vertical", "Vertical three-quarter portrait", "Portrait", "must"),
+        Suggestion("wide", "Environmental portrait with space for text", "Portrait", "want"),
+        Suggestion("group", "Group portrait", "Group", "want"),
+        Suggestion("candid", "Candid between setups", "Portrait", "if-time"),
+    ),
+    "fb": (
+        Suggestion("hero", "Signature dish at a three-quarter angle", "Hero Dish", "must"),
+        Suggestion("spread", "Table spread from above", "Hero Dish", "must"),
+        Suggestion("finish", "Chef finishing the plate", "Process", "want"),
+        Suggestion("drink", "Signature drink", "Drinks", "want"),
+        Suggestion("room", "Dining room before service", "Ambiance", "if-time"),
+    ),
+}
+
+
+def _title_key(title: str) -> str:
+    return " ".join(title.casefold().split())
+
+
+def _plan(con, project_id: int, specialty: str):
+    # Include deleted identities in the version so replaying an old form cannot
+    # bring back shots removed since that review. Never render deleted rows.
+    rows = con.execute(
+        "SELECT id, title, category, priority, sort_order, note, deleted_at FROM shot_list "
+        "WHERE project_id=? ORDER BY sort_order, id",
+        (project_id,),
+    ).fetchall()
+    choices = _STARTERS.get(specialty, ())
+    snapshot = [project_id, specialty, choices, [tuple(r) for r in rows]]
+    active = [r for r in rows if r["deleted_at"] is None]
+    existing = {_title_key(r["title"]) for r in active}
+    return {
+        "shots": active,
+        "suggestions": choices,
+        "already": {s.key for s in choices if _title_key(s.title) in existing},
+        "revision": hashlib.sha256(json.dumps(snapshot).encode()).hexdigest(),
+    }
+
+
+@router.get("/projects/{project_id}/shots/plan", response_class=HTMLResponse)
+def shot_plan(request: Request, project_id: int, specialty: str = ""):
+    project = get_project(project_id)
+    if specialty not in _STARTERS:
+        specialty = ""
+    with closing(db.connect()) as con:
+        plan = _plan(con, project_id, specialty)
+    return _show_plan(request, project, specialty, plan)
+
+
+def _show_plan(request, project, specialty, plan, *, error="", status=200):
+    return templates.TemplateResponse(
+        request,
+        "admin/shot_plan.html",
+        {
+            **plan,
+            "project": project,
+            "groups": {key: specialties.SPECIALTIES[key]["name"] for key in _STARTERS},
+            "specialty": specialty,
+            "error": error,
+        },
+        status_code=status,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post("/projects/{project_id}/shots/plan")
+def add_suggested_shots(
+    request: Request,
+    project_id: int,
+    specialty: str = Form(""),
+    revision: str = Form(""),
+    pick: list[str] = Form(default=[]),
+):
+    project = get_project(project_id)
+    if specialty not in _STARTERS:
+        raise HTTPException(400, "Choose a listed specialty.")
+    selected = set(pick)
+    if not selected.issubset({s.key for s in _STARTERS[specialty]}):
+        raise HTTPException(400, "Choose shots from one list.")
+    with db.tx() as con:
+        plan = _plan(con, project_id, specialty)
+        additions = selected - plan["already"]
+        if not selected:
+            error, status = "Select at least one shot to add.", 400
+        elif additions and revision != plan["revision"]:
+            error, status = "The shot list changed. Review the current list and choose again.", 409
+        else:
+            order = max((row["sort_order"] for row in plan["shots"]), default=0)
+            for s in plan["suggestions"]:
+                if s.key in additions:
+                    order = min(order + 1, 2**63 - 1)
+                    _insert_shot(
+                        con,
+                        project_id,
+                        {
+                            "title": s.title,
+                            "category": s.category,
+                            "priority": s.priority,
+                            "sort_order": order,
+                            "note": None,
+                        },
+                    )
+            return redirect_local(
+                f"/admin/studio/projects/{project_id}/shots/plan?specialty={specialty}#planned"
+            )
+    return _show_plan(request, project, specialty, plan, error=error, status=status)

@@ -25,7 +25,7 @@ CHANNELS = [
 ]
 
 # Domain F shoot-production vocab. SHOT_CATEGORIES groups a project's shot list
-# the way Kevin frames an F&B shoot; SHOT_PRIORITIES is the must/want/if-time
+# across listing, portrait and food work. SHOT_PRIORITIES is the must/want/if-time
 # triage he works down on the day. Both are validated app-side in
 # app/admin/shotlist.py (no SQL CHECK), so the lists can evolve in one place.
 SHOT_CATEGORIES = [
@@ -37,5 +37,10 @@ SHOT_CATEGORIES = [
     "Interior",
     "Team",
     "Ambiance",
+    "Exterior",
+    "Outdoor living",
+    "Headshot",
+    "Portrait",
+    "Group",
 ]
 SHOT_PRIORITIES = ["must", "want", "if-time"]

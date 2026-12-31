@@ -1,0 +1,76 @@
+{% extends "admin/base_admin.html" %}
+{% set project_url = "/admin/studio/projects/" ~ project.id %}
+{% set plan_url = project_url ~ "/shots/plan" %}
+{% set priorities = {"must":"Must have", "want":"Would like", "if-time":"If time allows"} %}
+{% block title %}Shot plan · {{ project.title }} · Mise{% endblock %}
+{% block admin_head %}<link rel="stylesheet" href="/static/studio-shot-plan.css?v={{ static_rev }}">{% endblock %}
+{% block topbar %}
+<header class="admin-topbar pgtop sr-plan-top">
+  <div class="pgtop-lead"><h1>Shot plan</h1></div>
+  <div class="pgtop-actions">
+    <a class="pgtop-link" href="{{ project_url }}#project-shots">Edit shot list</a>
+    <a class="pgtop-link" href="{{ project_url }}#job-heading">Project</a>
+    {% if shots %}<button type="button" class="sr-btn sr-btn--sm sr-btn--ghost" data-print>Print plan</button>{% endif %}
+  </div>
+</header>
+{% endblock %}
+{% block admin_body %}
+<main class="admin-main sr-plan">
+  {% if error %}<p class="sr-plan-error" role="alert">{{ error }}</p>{% endif %}
+  <section class="sr-plan-summary" aria-labelledby="planned">
+    <p class="sr-mono">{{ project.company or project.client_name }}</p>
+    <h2 id="planned" tabindex="-1">{{ project.title }}</h2>
+    {% if shots %}
+    <p>{{ shots|length }} planned shot{{ "s" if shots|length != 1 }} <a href="#suggestions">Add suggested shots</a></p>
+    {% for value, label in priorities.items() %}
+      {% set items = shots|selectattr("priority", "equalto", value)|list %}
+      {% if items %}
+      <section class="sr-plan-block">
+        <h3>{{ label }} · {{ items|length }}</h3>
+        <ol class="sr-plan-list">
+          {% for shot in items %}
+          <li>
+            <strong>{{ shot.title }}</strong>
+            {% if shot.category %}<span>{{ shot.category }}</span>{% endif %}
+            {% if shot.note %}<p>{{ shot.note }}</p>{% endif %}
+          </li>
+          {% endfor %}
+        </ol>
+      </section>
+      {% endif %}
+    {% endfor %}
+    {% else %}
+    <p>No shots planned. Choose a starting list below or <a href="{{ project_url }}#project-shots">add a custom shot</a>.</p>
+    {% endif %}
+  </section>
+  <section id="suggestions" aria-labelledby="suggestions-title" class="sr-plan-block">
+    <h2 id="suggestions-title">Suggested shots</h2>
+    <nav class="sr-plan-nav" aria-label="Choose a starting list">
+      {% for key, name in groups.items() %}
+      <a class="sr-btn sr-btn--sm{% if key != specialty %} sr-btn--ghost{% endif %}" href="{{ plan_url }}?specialty={{ key }}#suggestions"{% if key == specialty %} aria-current="page"{% endif %}>{{ name }}</a>
+      {% endfor %}
+    </nav>
+    {% if suggestions %}
+    <form method="post" action="{{ plan_url }}">
+      <input type="hidden" name="specialty" value="{{ specialty }}">
+      <input type="hidden" name="revision" value="{{ revision }}">
+      <fieldset>
+        <legend>Choose shots to add to {{ project.title }}</legend>
+        {% for s in suggestions %}
+        <label class="sr-plan-option">
+          <input type="checkbox" name="pick" value="{{ s.key }}"{% if s.key in already %} checked disabled{% endif %}>
+          <span><strong>{{ s.title }}</strong>
+            <span>{{ s.category }} · {{ priorities[s.priority] }}{% if s.key in already %} · Already planned{% endif %}</span>
+          </span>
+        </label>
+        {% endfor %}
+      </fieldset>
+      {% if already|length < suggestions|length %}
+      <p>Only selected shots will be added. Existing shots keep their order, priority and notes.</p>
+      <button type="submit" class="sr-btn">Add selected shots</button>
+      {% else %}<p>Every shot on this list is already planned.</p>{% endif %}
+    </form>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}
