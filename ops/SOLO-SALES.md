@@ -849,8 +849,9 @@ than 25 entries. Open a business to review its history.
   status. The source comes from the handoff snapshot and stays unknown if absent.
   Use **View financials** for money. This report assigns no revenue to outreach.
 
-**Today** always shows current eligible due tasks and held prospects, even when
-viewing last year. Follow either link to the corresponding Daily follow-ups queue.
+**Today** links to the current counts of due tasks, replies to review and held
+prospects, even when viewing last year. A prospect can have both a due task
+and a reply. Use the links to open the corresponding Daily follow-ups queue.
 Reading the report leaves tasks, contacts and projects unchanged.
 
 ## Replies to review
@@ -860,6 +861,13 @@ open **Replies to review** on the sales board or in **Daily follow-ups**.
 The list shows the oldest replies first, including prospects without a task.
 Choose **Review reply** to check the history, plan work or start an opportunity.
 Use **Back to queue** to keep your search.
+
+Home shows these replies separately from Inbox threads. In **On deck**, a due
+task and a reply from the same prospect share one card. The task keeps its
+place and **Review** opens it with the contact history. Replies from other
+prospects follow due tasks, oldest first. Use **Replies to review** for the
+full list when the eight visible spots are taken. Reading, skipping and
+swiping a prospect card leave tasks and contact records alone.
 
 The board count uses the current text search across all specialties. It includes
 each eligible prospect once, even beyond the visible card limit. Eligibility

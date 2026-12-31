@@ -113,14 +113,16 @@ def _matched_prospects(con, q, today):
         yield dict(row), policies[row["id"]]
 
 
-def replies_for_review(con, q: str, today: str) -> list[dict]:
-    """One current record per prospect, before the board or list display limits."""
-    rows = [
-        {**row, "title": row["task_title"], "outreach": policy}
-        for row, policy in _matched_prospects(con, q, today)
-        if rules.reply_for_review(row, held=policy["held"])
-    ]
-    return sorted(rows, key=lambda row: (row["last_contact_on"], row["id"]))
+def reply_work(con, q: str, today: str) -> tuple[list[dict], int]:
+    """Eligible replies and held count from one pass, before any display cap."""
+    rows = []
+    held = 0
+    for row, policy in _matched_prospects(con, q, today):
+        if policy["held"]:
+            held += 1
+        elif rules.reply_for_review(row, held=False):
+            rows.append({**row, "title": row["task_title"], "outreach": policy})
+    return sorted(rows, key=lambda row: (row["last_contact_on"], row["id"])), held
 
 
 def board_projection(
