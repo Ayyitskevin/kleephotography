@@ -40,7 +40,20 @@ test('review, edit, record a manual outcome, complete and hold', async ({ page }
   await page.getByRole('button', { name: 'Record contact', exact: true }).click();
   await expectContext(page, search, origin);
   await page.locator('summary').filter({ hasText: /^History/ }).click();
-  await expect(page.getByText('Synthetic voicemail already left.', { exact: true })).toBeVisible();
+  const history = page.getByRole('region', { name: 'Prospect history' });
+  const voicemail = history.getByText('Synthetic voicemail already left.', { exact: true });
+  await expect(voicemail).toBeVisible();
+  const contacts = history.getByRole('link', { name: 'Contact', exact: true });
+  await contacts.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.sr-followup-history > summary')).toBeFocused();
+  await history.getByRole('link', { name: 'Email', exact: true }).click();
+  await expect(history.getByText('No entries match this filter.', { exact: false })).toBeVisible();
+  await expect(voicemail).toHaveCount(0);
+  await history.getByRole('link', { name: 'Phone call', exact: true }).click();
+  await expect(voicemail).toBeVisible();
+  await expectContext(page, search, origin);
+  await scan(page, info, 'prospect-history-channel');
   await expect(page.getByText(`Review ${search} A`, { exact: true }).first()).toBeVisible();
 
   await page.getByText('Complete, reschedule or cancel', { exact: true }).click();

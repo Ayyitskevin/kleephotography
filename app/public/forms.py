@@ -11,8 +11,9 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse
 
-from .. import db, inquiry_notify, jobs, security
+from .. import db, intake, jobs, security
 from ..render import templates
+from ..validation import one_line, valid_email
 
 log = logging.getLogger("mise.public.forms")
 router = APIRouter()
@@ -100,7 +101,7 @@ def _submit_form(request: Request, f: "db.sqlite3.Row", posted):
             status_code=429,
         )
 
-    name = (posted.get("name") or "").strip()
+    name = one_line(posted.get("name") or "")
     email = (posted.get("email") or "").strip()
     values = {}
     for fld in fields:
@@ -117,7 +118,7 @@ def _submit_form(request: Request, f: "db.sqlite3.Row", posted):
     if not name:
         errors.append("your name")
         bad.append("name")
-    if not ("@" in email and "." in email.rsplit("@", 1)[-1]):
+    if not valid_email(email):
         errors.append("a valid email")
         bad.append("email")
     for fld in fields:
@@ -125,7 +126,7 @@ def _submit_form(request: Request, f: "db.sqlite3.Row", posted):
         if fld["required"] and not val:
             errors.append(fld["label"])
             bad.append(str(fld["id"]))
-        elif val and fld["ftype"] == "email" and not ("@" in val and "." in val.rsplit("@", 1)[-1]):
+        elif val and fld["ftype"] == "email" and not valid_email(val):
             errors.append(f'a valid email for "{fld["label"]}"')
             bad.append(str(fld["id"]))
     if errors:
@@ -143,8 +144,6 @@ def _submit_form(request: Request, f: "db.sqlite3.Row", posted):
             status_code=400,
         )
 
-    security.inquiry_record(ip, security.INQUIRY_BUCKET_FORM)
-
     label_by_id = {str(fld["id"]): fld["label"] for fld in fields}
 
     def _fmt(v):
@@ -154,23 +153,24 @@ def _submit_form(request: Request, f: "db.sqlite3.Row", posted):
 
     answer_lines = "\n".join(f"{label_by_id[k]}: {_fmt(values[k])}" for k in values)
 
-    inquiry_id = None
-    if f["kind"] == "lead":
-        message = (
-            f"Lead form: {f['title']}\n\n{answer_lines}"
-            if answer_lines
-            else f"Lead form: {f['title']}"
-        )
-        inquiry_id = db.run(
-            "INSERT INTO inquiries (name, email, message) VALUES (?,?,?)", (name, email, message)
-        )
-        inquiry_notify.enqueue_owner_email(inquiry_id)
-        jobs.enqueue("notion_sync_inquiry", {"inquiry_id": inquiry_id})
-
-    sid = db.run(
-        "INSERT INTO form_submissions (form_id, name, email, data, inquiry_id) VALUES (?,?,?,?,?)",
-        (f["id"], name, email, json.dumps(values), inquiry_id),
-    )
+    inquiry_id, job_ids = None, []
+    with db.tx() as con:
+        if f["kind"] == "lead":
+            message = (
+                f"Lead form: {f['title']}\n\n{answer_lines}"
+                if answer_lines
+                else f"Lead form: {f['title']}"
+            )
+            inquiry_id, job_ids = intake.record(
+                con, {"name": name, "email": email, "message": message}, notion=True
+            )
+        sid = con.execute(
+            "INSERT INTO form_submissions (form_id, name, email, data, inquiry_id) "
+            "VALUES (?,?,?,?,?)",
+            (f["id"], name, email, json.dumps(values), inquiry_id),
+        ).lastrowid
+    jobs.dispatch(job_ids)
+    security.inquiry_record(ip, security.INQUIRY_BUCKET_FORM)
     log.info("form %s submission %s (kind=%s, inquiry=%s)", f["id"], sid, f["kind"], inquiry_id)
 
     return templates.TemplateResponse(

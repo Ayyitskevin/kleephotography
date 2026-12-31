@@ -207,7 +207,7 @@ def sync_session_for_booking(booking_id: int) -> None:
     the event type opted in via creates_notion_session. Resolution order:
       1. already stamped (notion_session_id) -> done (idempotent, no duplicate);
       2. a reschedule -> reuse the superseded booking's Session (link only);
-      3. an existing project's Session matches the client email -> link to it;
+      3. the linked project already has a Session -> use that exact page;
       4. otherwise CREATE a new Session with core identity only (name, date,
          status, booking link) — shot-list/preshoot hydration stays in the pipeline.
 
@@ -244,13 +244,10 @@ def sync_session_for_booking(booking_id: int) -> None:
         prev = db.one("SELECT notion_session_id FROM bookings WHERE id=?", (b["reschedule_of"],))
         if prev and prev["notion_session_id"]:
             sid = prev["notion_session_id"]
-    if not sid:
+    if not sid and b["project_id"]:
         m = db.one(
-            """SELECT p.notion_page_id FROM projects p
-                      JOIN clients c ON c.id=p.client_id
-                      WHERE c.email=? AND p.notion_page_id IS NOT NULL
-                      ORDER BY p.created_at DESC LIMIT 1""",
-            (b["email"],),
+            "SELECT notion_page_id FROM projects WHERE id=? AND client_id=?",
+            (b["project_id"], b["client_id"]),
         )
         if m:
             sid = m["notion_page_id"]
@@ -283,7 +280,7 @@ def sync_session_for_booking(booking_id: int) -> None:
     )
     db.run("UPDATE bookings SET notion_session_id=? WHERE id=?", (sid, booking_id))
     # Unify the auto-created Studio project with its Session page so the pipeline
-    # (and future bookings' email-match above) attach to the same record.
+    # (and future bookings for this project) attach to the same record.
     if b["project_id"]:
         db.run(
             """UPDATE projects SET notion_page_id=?

@@ -8,9 +8,10 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from .. import config, db, outreach, security
+from .. import config, db, outreach, project_workflows, security
 from ..render import templates
 from . import studio as studio_mod
+from .lookups import get_project
 
 log = logging.getLogger("mise.admin.tasks")
 router = APIRouter(prefix="/admin", dependencies=[Depends(security.require_admin)])
@@ -55,14 +56,16 @@ def tasks_view(request: Request):
             "project_id": r["project_id"],
             "prospect_id": r["prospect_id"],
             "business": r["business"],
+            "automated": r["automated"],
             "due": label,
             "urgent": urgent,
         }
 
     open_rows = db.all_(
         """SELECT t.id, t.title, t.due_date, t.project_id, p.title AS project_title,
-                  t.prospect_id, pr.business
-           FROM tasks t LEFT JOIN projects p ON p.id=t.project_id
+                  t.prospect_id, pr.business, ws.task_id AS automated
+           FROM tasks t LEFT JOIN project_workflow_steps ws ON ws.task_id=t.id
+           LEFT JOIN projects p ON p.id=t.project_id
            LEFT JOIN prospects pr ON pr.id=t.prospect_id
            WHERE t.done=0 AND t.canceled_at IS NULL
            ORDER BY (t.due_date IS NULL), t.due_date ASC, t.id DESC"""
@@ -83,8 +86,9 @@ def tasks_view(request: Request):
 
     done_rows = db.all_(
         """SELECT t.id, t.title, t.due_date, t.done_at, t.project_id,
-                  p.title AS project_title, t.prospect_id, pr.business
-           FROM tasks t LEFT JOIN projects p ON p.id=t.project_id
+                  p.title AS project_title, t.prospect_id, pr.business, ws.task_id AS automated
+           FROM tasks t LEFT JOIN project_workflow_steps ws ON ws.task_id=t.id
+           LEFT JOIN projects p ON p.id=t.project_id
            LEFT JOIN prospects pr ON pr.id=t.prospect_id
            WHERE t.done=1 AND t.canceled_at IS NULL ORDER BY t.done_at DESC LIMIT 12"""
     )
@@ -298,3 +302,80 @@ def calendar_view(request: Request, year: int = 0, month: int = 0):
             "next_month": next_m.month,
         },
     )
+
+
+@router.get("/workflows", response_class=HTMLResponse)
+def workflows(request: Request):
+    projects = db.all_("""SELECT p.id,p.title,c.name,w.enabled,w.last_run_at,w.specialty,
+                    (SELECT COUNT(*) FROM project_workflow_steps s JOIN tasks t ON t.id=s.task_id
+                        WHERE s.project_id=p.id AND t.done=0) AS open_count
+             FROM projects p JOIN clients c ON c.id=p.client_id
+             LEFT JOIN project_workflows w ON w.project_id=p.id
+             WHERE w.enabled=1 OR p.status NOT IN ('archived','project_closed')
+             ORDER BY w.enabled DESC, p.title,p.id""")
+    return templates.TemplateResponse(
+        request,
+        "admin/workflows.html",
+        {"projects": projects, "presets": project_workflows.PRESETS},
+    )
+
+
+@router.get("/workflows/{project_id}", response_class=HTMLResponse)
+def workflow_preview(
+    request: Request,
+    project_id: int,
+    specialty: str = "",
+    prep_days: int | None = None,
+    edit_days: int | None = None,
+    followup_days: int | None = None,
+):
+    project = get_project(project_id)
+    options = None
+    if specialty:
+        preset = project_workflows.PRESETS.get(specialty)
+        if not preset:
+            raise HTTPException(422, "Choose a workflow preset.")
+        days = (prep_days, edit_days, followup_days)
+        if all(n is None for n in days):
+            days = preset[1]
+        if None in days:
+            raise HTTPException(422, "Enter all three day counts.")
+        try:
+            options = project_workflows.settings(specialty, *days)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    return templates.TemplateResponse(
+        request,
+        "admin/project_workflow.html",
+        {
+            "p": project,
+            "closed": project["status"] in project_workflows.CLOSED,
+            **project_workflows.preview(project_id, options),
+        },
+    )
+
+
+@router.post("/workflows/{project_id}")
+def workflow_save(
+    project_id: int,
+    action: str = Form(...),
+    revision: int = Form(...),
+    specialty: str = Form(""),
+    prep_days: int = Form(-1),
+    edit_days: int = Form(-1),
+    followup_days: int = Form(-1),
+):
+    if action not in ("enable", "pause"):
+        raise HTTPException(422, "Choose enable or pause.")
+    try:
+        options = (
+            project_workflows.settings(specialty, prep_days, edit_days, followup_days)
+            if action == "enable"
+            else None
+        )
+        project_workflows.configure(project_id, revision, options)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except project_workflows.WorkflowConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return RedirectResponse(f"/admin/workflows/{project_id}", status_code=303)

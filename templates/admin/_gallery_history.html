@@ -1,0 +1,28 @@
+{% if gallery_history.rows or gallery_history.disputed %}
+<section class="panel" aria-labelledby="handoff-title">
+  <h2 id="handoff-title">Gallery delivery history</h2>
+  <p class="muted">Mail server acceptance does not confirm receipt, download or approval.</p>
+  {% if gallery_history.disputed %}<p role="alert">Review conflicting gallery links before sharing. Affected galleries are hidden.</p>{% endif %}
+  {% for row in gallery_history.rows %}
+  <article>
+    <h3><a href="/admin/galleries/{{ row.id }}" style="text-decoration: underline; text-underline-offset: 3px">{{ row.title }}</a>
+      · {{ 'Primary gallery' if row.id == p.gallery_id else 'Additional gallery' }}</h3>
+    <p>{{ 'Published' if row.published else 'Draft' }} · {{ row.ready }} of {{ row.total }} files ready
+      · {{ row.failed }} failed · {{ row.total - row.ready - row.failed }} processing
+      {% if row.pending %} · {{ row.pending }} renditions pending{% endif %}</p>
+    {% if row.history %}
+    <details open>
+      <summary>Email attempts · {{ row.history | length }}</summary>
+      <ol>{% for item in row.history %}
+        <li>{{ item.started_at | localtime }} · {{ item.kind | title }} ·
+          {% if item.outcome == 'accepted' %}Accepted by mail server
+          {% elif item.outcome == 'rejected' %}Rejected by mail server
+          {% else %}Outcome unknown. Check sent mail before resending.{% endif %}
+        </li>
+      {% endfor %}</ol>
+    </details>
+    {% else %}<p class="muted">No verified history. Older messages may have been sent outside this record.</p>{% endif %}
+  </article>
+  {% endfor %}
+</section>
+{% endif %}

@@ -8,7 +8,7 @@
 {% set n_video = assets | selectattr("kind", "equalto", "video") | list | length %}
 {% set status_label = 'Transfer' if is_drop else ('Live' if g.published else 'Draft') %}
 {% set status_cls = 'is-live' if (g.published or is_drop) else 'is-draft' %}
-{% set can_email = g.published and not is_drop %}
+{% set can_email = g.published and not is_drop and not compose.conflict %}
 {% block topbar %}
 <header class="admin-topbar pgtop gd-topbar">
   <div class="pgtop-lead">
@@ -33,6 +33,28 @@
 {% endblock %}
 {% block admin_body %}
 <main class="admin-main gd-main">
+
+  {% if compose.conflict %}
+  <p role="alert">Gallery and project links disagree. Review the links before sending.</p>
+  {% elif compose.pid %}
+  <p class="muted">Sending this gallery leaves the project stage unchanged.
+    <a href="/admin/studio/projects/{{ compose.pid }}">View project</a>
+  </p>
+  {% endif %}
+
+  {% if compose.latest and not compose.conflict %}
+  <p role="status">Last {{ compose.latest.kind }} email · {{ compose.latest.started_at|localtime }} ·
+    {% if compose.latest.outcome == 'accepted' %}Accepted by mail server
+    {% elif compose.latest.outcome == 'rejected' %}Rejected by mail server
+    {% else %}Outcome unknown. Check sent mail before sending again.{% endif %}
+  </p>
+  {% endif %}
+
+  {% if compose.action %}
+  <p class="muted">{% if compose.action.start %}Next shoot · {{ compose.action.start|localtime }} · {% endif %}
+    <a href="{{ compose.action.url }}">{{ compose.action.label }} &rarr;</a>
+  </p>
+  {% endif %}
 
   <!-- COVER -->
   <div class="gd-cover">
@@ -65,7 +87,7 @@
       {% if not is_drop %}
       <form id="bulkform" method="post" action="/admin/galleries/{{ g.id }}/assets/bulk-section" class="gd-bulk">
         <span class="muted">Move checked to</span>
-        <select name="section_id">
+        <select name="section_id" aria-label="Move checked to section">
           <option value="">(no section)</option>
           {% for s in sections %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
         </select>
@@ -73,7 +95,7 @@
                 hx-post="/admin/galleries/{{ g.id }}/assets/bulk-section"
                 hx-target="#gd-masonry" hx-swap="outerHTML">Move</button>
         <span class="muted">· portfolio:</span>
-        <input type="text" name="portfolio_tag" list="tag-suggestions" placeholder="tag (optional)…"
+        <input type="text" name="portfolio_tag" list="tag-suggestions" placeholder="tag (optional)…" aria-label="Portfolio tag"
                style="width:9rem" title="Applied to the checked assets when starring; blank keeps existing tags">
         <button type="submit" class="sr-btn sr-btn--sm"
                 formaction="/admin/galleries/{{ g.id }}/assets/bulk-portfolio"
@@ -419,7 +441,7 @@
         }
       } %}
       <label class="row" style="margin-bottom:0.6rem">Template
-        <select id="email-kind">
+        <select id="email-kind" name="email_kind" form="gallery-email">
           {% for k, v in kinds.items() %}
           <option value="{{ k }}" data-subject="{{ v.subject }}" data-body="{{ v.body }}">
             {{ v.label }}
@@ -438,14 +460,10 @@
           const form = sel.closest("details").querySelector("form");
           const subj = form.querySelector('input[name="subject"]');
           const body = form.querySelector('textarea[name="message"]');
-          const hid = document.createElement("input");
-          hid.type = "hidden"; hid.name = "email_kind"; hid.value = sel.value;
-          form.appendChild(hid);
           sel.addEventListener("change", () => {
             const o = sel.options[sel.selectedIndex];
             subj.value = o.dataset.subject;
             body.value = o.dataset.body;
-            hid.value = sel.value;
           });
         })();
       </script>
@@ -453,18 +471,19 @@
     {% endif %}
 
     <details id="g-upload" class="gd-panel">
-      <summary>Upload {{ 'files' if is_drop else 'photos &amp; videos' }}</summary>
-      <form id="upform" class="stack-form">
+      <summary>Upload {{ 'files' if is_drop else 'photos & videos' }}</summary>
+      <form id="upform" class="stack-form" data-gallery="{{ g.id }}">
         {% if not is_drop %}
         <select name="section_id">
           <option value="">(no section)</option>
           {% for s in sections %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
         </select>
         {% endif %}
-        <input type="file" name="files" multiple
+        <div class="sr-up-drop" data-drop tabindex="0">Drop files here, or choose them below.</div>
+        <input type="file" name="files" multiple aria-label="Files to upload"
                accept=".jpg,.jpeg,.png,.heic,.heif,.webp,.tif,.tiff,.mp4,.mov,.m4v,.avi,.mkv,.webm">
         <button type="submit">Upload</button>
-        <progress id="upbar" max="100" value="0" hidden></progress>
+        <ul class="sr-up-queue" data-queue hidden></ul>
         <p id="upmsg" class="muted"></p>
       </form>
     </details>
@@ -532,40 +551,6 @@
   });
 })();
 
-document.getElementById("upform").addEventListener("submit", function (e) {
-  e.preventDefault();
-  const files = this.querySelector('input[type=file]').files;
-  if (!files.length) return;
-  const fd = new FormData();
-  for (const f of files) fd.append("files", f);
-  const secEl = this.querySelector('select[name=section_id]');
-  const sec = secEl ? secEl.value : "";
-  const url = "/admin/galleries/{{ g.id }}/upload" + (sec ? "?section_id=" + sec : "");
-  const bar = document.getElementById("upbar"), msg = document.getElementById("upmsg");
-  const xhr = new XMLHttpRequest();
-  xhr.open("POST", url);
-  bar.hidden = false;
-  xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) bar.value = 100 * ev.loaded / ev.total; };
-  xhr.onload = () => {
-    if (xhr.status === 200) {
-      let r = {};
-      try { r = JSON.parse(xhr.responseText); } catch (e) {}
-      const acc = r.accepted || 0, rej = (r.rejected || []).length;
-      if (acc === 0) {
-        // every file was an unsupported type — don't claim success or reload
-        msg.textContent = rej
-          ? "Nothing uploaded — " + rej + " file" + (rej === 1 ? "" : "s") + " skipped (unsupported type)."
-          : "Nothing uploaded.";
-        bar.hidden = true;
-      } else {
-        msg.textContent = "Uploaded " + acc + (rej ? " · " + rej + " skipped (unsupported)" : "") + " — processing…";
-        setTimeout(() => location.reload(), 1500);
-      }
-    }
-    else { msg.textContent = "Upload failed (" + xhr.status + ")"; bar.hidden = true; }
-  };
-  xhr.onerror = () => { msg.textContent = "Upload failed (network)"; bar.hidden = true; };
-  xhr.send(fd);
-});
 </script>
+<script src="/static/uploader.js?v={{ static_rev }}" defer></script>
 {% endblock %}

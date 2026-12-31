@@ -17,6 +17,15 @@
 {% endblock %}
 {% block admin_body %}
 <main class="admin-main">
+  {% if unlinked %}
+  <section class="panel">
+    <div class="panel-head"><h2>Review client links · {{ unlinked|length }}</h2></div>
+    <p class="muted">These sessions are confirmed. Choose the right client and project to complete the Studio record.</p>
+    {% for b in unlinked %}
+    <p><a href="/admin/scheduling/booking/{{ b.id }}/link">{{ b.name }} · {{ b.start_utc|localtime }}{% if b.venue_address %} · {{ b.venue_address }}{% endif %} &rarr;</a></p>
+    {% endfor %}
+  </section>
+  {% endif %}
   <div class="cal-nav">
     <div class="studio-view-toggle book-viewtoggle" role="group" aria-label="View">
       {# A past-page link lands here with the past pane already open — otherwise
@@ -32,7 +41,7 @@
     <h2>Upcoming</h2>
     {% if upcoming %}
     <table class="sched-table">
-      <thead><tr><th>When</th><th>Event</th><th>Who</th><th>Contact</th><th></th></tr></thead>
+      <thead><tr><th>When</th><th>Event</th><th>Who</th><th>Contact</th><th><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>
       {% for b in upcoming %}
         <tr>

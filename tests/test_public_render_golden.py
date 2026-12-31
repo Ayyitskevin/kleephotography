@@ -31,6 +31,7 @@ from fastapi.testclient import TestClient
 from app import config, db, jobs, scheduler, scheduling
 from app.main import app
 from app.public import site
+from app.render import templates
 
 pytestmark = pytest.mark.integration
 
@@ -180,6 +181,7 @@ def seeded_client(monkeypatch, tmp_path, request):
         monkeypatch.setattr(module, "stop", lambda: None)
     monkeypatch.setattr(scheduling, "days_with_slots", lambda *_args: [])
     monkeypatch.setattr(site, "_avail_cache", {})
+    monkeypatch.setitem(templates.env.globals, "copyright_year", lambda: 2026)
 
     def no_network(*_args, **_kwargs):
         raise AssertionError("external network is outside golden render coverage")

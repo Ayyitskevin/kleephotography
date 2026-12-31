@@ -1,5 +1,6 @@
 {% extends "admin/base_admin.html" %}
 {% block title %}Reports · Mise{% endblock %}
+{% block admin_head %}<link rel="stylesheet" href="/static/outbound-report.css?v={{ static_rev }}">{% endblock %}
 {% block topbar %}
 <header class="admin-topbar pgtop">
   <div class="pgtop-lead">
@@ -30,6 +31,8 @@
     {% endfor %}
   </section>
   <p class="muted">Confirmed bookings are scheduling rows recorded in this range. Pending checkout holds and cancelled rows are excluded. Issued invoices are counted in the average, not as bookings.</p>
+
+  {% include "admin/_outbound_report.html" %}
 
   <div class="rep-grid">
     <div class="rep-col">

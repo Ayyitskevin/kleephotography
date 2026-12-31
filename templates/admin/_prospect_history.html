@@ -1,0 +1,50 @@
+{# Plain links also work without HTMX. Swap just the history to preserve unsaved edits. #}
+{% macro history_link(url, label, current=false) %}
+  <a class="sr-btn sr-btn--ghost sr-btn--sm{% if current %} is-active{% endif %}"
+     href="{{ url }}" hx-get="{{ url }}" {% if current %}aria-current="page"{% endif %}>{{ label }}</a>
+{% endmacro %}
+<details class="sr-followup-disclosure sr-followup-history" id="prospect-history"
+         hx-target="this" hx-select="#prospect-history" hx-swap="outerHTML" hx-sync="this:replace"
+         {% if history.expanded %}open{% endif %}>
+  <summary{% if history.expanded %} data-prospect-focus{% endif %}>History <span class="muted">· {{ history.contact_count }} contact record{{ 's' if history.contact_count != 1 }} · {{ history.task_count }} action{{ 's' if history.task_count != 1 }}{% if history.has_handoff %} · 1 handoff{% endif %}</span></summary>
+  <section aria-label="Prospect history">
+    <nav class="sr-followup-filters" aria-label="History type">
+      {% for key, label, url in history.filters %}{{ history_link(url, label, history.kind == key) }}{% endfor %}
+    </nav>
+    {% if history.kind == 'contact' %}
+      <nav class="sr-followup-filters" aria-label="Contact channel">
+        {% for key, label, url in history.channels %}{{ history_link(url, label, history.channel == key) }}{% endfor %}
+      </nav>
+    {% endif %}
+    {% if history.notice %}<p role="status">{{ history.notice }}</p>{% endif %}
+    <div class="sr-followup-heading">
+      <p class="muted">Newest recorded first · Times in your studio time zone</p>
+      {% if history.has_newer %}{{ history_link(history.newest_url, 'Newest entries') }}{% endif %}
+    </div>
+    {% if history.events %}
+      <ol class="sr-followup-log">
+        {% for event in history.events %}
+          <li>
+            <div class="sr-history-stamp">
+              <span class="sr-badge">{{ event.label }}</span>
+              <p class="muted">{{ 'Recorded manually' if event.kind == 'contact' else 'Recorded' }}
+                <time datetime="{{ event.recorded_at|replace(' ', 'T') }}Z">{{ event.recorded_at|localtime('%b %-d, %Y · %-I:%M %p') }}</time>
+              </p>
+            </div>
+            <div>
+              <p><strong>{% if event.project_id %}<a href="/admin/studio/projects/{{ event.project_id }}">{{ event.title }}</a>{% else %}{{ event.title }}{% endif %}</strong></p>
+              {% if event.occurred_on %}<p>Happened on <time datetime="{{ event.occurred_on }}">{{ event.occurred_on }}</time></p>{% endif %}
+              {% if event.due %}<p>Due {{ event.due }}</p>{% endif %}
+              {% if event.notes %}<p class="sr-followup-notes">{{ event.notes }}</p>{% endif %}
+            </div>
+          </li>
+        {% endfor %}
+      </ol>
+    {% elif history.kind != 'all' %}
+      <p>No entries match this filter. {{ history_link(history.all_url, 'Show all activity') }}</p>
+    {% else %}
+      <p>No activity recorded yet.</p>
+    {% endif %}
+    {% if history.older_url %}{{ history_link(history.older_url, 'Older entries') }}{% endif %}
+  </section>
+</details>

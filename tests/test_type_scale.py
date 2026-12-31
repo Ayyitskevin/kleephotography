@@ -172,7 +172,7 @@ def test_masonry_and_wrap_geometry_keep_their_literal_pixels():
     assert "column-gap: 10px" in rule("screening.css", ".sr .portfolio-masonry").body
     assert "padding: 0 48px" in rule("screening.css", ".sr .sr-wrap").body
     assert (
-        "padding: 0 16px"
+        "padding-inline: 16px"
         in rule("screening.css", ".sr .sr-wrap", ("@media (max-width: 700px)",)).body
     )
 
@@ -268,7 +268,9 @@ def test_the_form_field_size_is_scoped_to_the_marketing_shell():
     unshelled = [u for u in users if not any("site-body" in b for b in _bodyclass(u))]
     assert [u for u in users if u not in unshelled] == ["site/contact.html", "site/form.html"]
     assert "admin/prospect_form.html" in unshelled
-    assert len(unshelled) == 15 and all(u.startswith(("admin/", "public/")) for u in unshelled), (
+    assert "admin/project_workflow.html" in unshelled
+    assert "admin/closeout.html" in unshelled
+    assert len(unshelled) == 17 and all(u.startswith(("admin/", "public/")) for u in unshelled), (
         unshelled
     )
     for name in ("screening.css", "screening-admin.css", "screening-room-tokens.css"):

@@ -11,7 +11,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db, inquiry_notify
+from app import db, jobs
 from app.main import app
 
 pytestmark = pytest.mark.integration
@@ -65,8 +65,16 @@ def _visitor(gid, email=None):
 
 @pytest.fixture
 def notified(monkeypatch):
+    """Inquiry ids whose owner email was staged, in order."""
     ids = []
-    monkeypatch.setattr(inquiry_notify, "enqueue_owner_email", lambda iid: ids.append(iid))
+    real = jobs.stage
+
+    def stage(con, kind, payload):
+        if kind == "inquiry_owner_email":
+            ids.append(payload["inquiry_id"])
+        return real(con, kind, payload)
+
+    monkeypatch.setattr(jobs, "stage", stage)
     return ids
 
 

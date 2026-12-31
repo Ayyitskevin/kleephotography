@@ -1,0 +1,30 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Review booking · Mise{% endblock %}
+{% block admin_body %}
+<main class="admin-main">
+  <a href="/admin/scheduling/bookings">&larr; Bookings</a>
+  <h1>Review booking</h1>
+  <section class="panel">
+    <h2>{{ booking.event_name }} · {{ booking.start_utc|localtime }}</h2>
+    <p>{{ booking.name }} · {{ booking.email }} · {{ booking.phone }}</p>
+    <p>{{ booking.venue_address }} {{ booking.notes }}</p>
+    <p>Choose the job for this confirmed session. No email or payment will be triggered.</p>
+    <form method="post" action="/admin/scheduling/booking/{{ booking.id }}/link">
+      <input name="review_key" type="hidden" value="{{ review_key }}">
+      {% for c in matches %}
+      <fieldset>
+        <legend>{{ c.name }} · matching {{ c.reason }}</legend>
+        <p>{{ c.company or '' }} · {{ c.email or "No email" }} · {{ c.phone or "No phone" }}</p>
+        {% for p in c.projects %}
+        <p><label><input name="choice" type="radio" required value="project:{{ p.id }}"> {{ p.title }} · #{{ p.id }}{% if p.shoot_date %} · {{ p.shoot_date }}{% endif %}</label>
+          <a href="/admin/studio/projects/{{ p.id }}" target="_blank" rel="noopener">Inspect project</a></p>
+        {% endfor %}
+        <p><label><input name="choice" type="radio" required value="client:{{ c.id }}"> {{ "New project for" if booking.creates_notion_session else "Link to" }} {{ c.name }}</label></p>
+      </fieldset>
+      {% endfor %}
+      <p><label><input name="choice" type="radio" required value="new"> Create a separate client{% if booking.creates_notion_session %} and project{% endif %}</label></p>
+      <button class="sr-btn" type="submit">Link booking</button>
+    </form>
+  </section>
+</main>
+{% endblock %}

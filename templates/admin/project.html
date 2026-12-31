@@ -5,9 +5,14 @@
 <header class="admin-topbar pgtop">
   <div class="pgtop-lead">
     <h1>{{ p.title }}</h1>
-    <p class="pgtop-sub">{{ p.client_name }} · {{ p.status }}{% if p.shoot_date %} · {{ p.shoot_date }}{% endif %}</p>
+    <p class="pgtop-sub">{{ p.client_name }} · {{ p.status }}{% if p.shoot_date %} · Project date {{ p.shoot_date }}{% endif %}</p>
   </div>
   <div class="pgtop-actions">
+    {% if p.status in ("archived","project_closed") %}
+    <a class="pgtop-new" href="/admin/studio/clients/{{ p.client_id }}/projects/new">New project for this client</a>
+    {% else %}
+    <a class="pgtop-link" href="/admin/scheduling/projects/{{ p.id }}/schedule">Schedule shoot &rarr;</a>
+    {% endif %}
     <a class="pgtop-link" href="/admin/studio/clients/{{ p.client_id }}">Client <span aria-hidden="true">&rarr;</span></a>
     <a class="pgtop-link" href="/admin/studio">Studio <span aria-hidden="true">&rarr;</span></a>
   </div>
@@ -16,6 +21,14 @@
 {% block admin_body %}
 <main class="admin-main">
   {{ outreach_summary(outreach) }}
+  {% if request.query_params.get("setup") == "1" and p.status not in ("archived","project_closed") %}
+  <section class="panel">
+    <h2>Plan this project</h2>
+    <p>Choose when to share a scheduling link or enable a workflow.</p>
+    <a class="sr-btn" href="/admin/scheduling/projects/{{ p.id }}/schedule">Set up scheduling</a>
+    <a class="sr-btn sr-btn--ghost" href="/admin/workflows/{{ p.id }}">Preview workflow</a>
+  </section>
+  {% endif %}
 
     {% if prospect_sources %}
     <section class="panel" aria-labelledby="prospect-sources-heading">
@@ -33,7 +46,7 @@
     {% set _cur = statuses.index(p.status) if p.status in statuses else -1 %}
     {% set stage_label = {"inquiry_received": "Inquiry", "consultation_call": "Intro call",
         "proposal_sent": "Proposal", "contract_signed": "Contract", "retainer_paid": "Retainer",
-        "session_planning": "Shoot", "project_closed": "Gallery", "archived": "Archived"} %}
+        "session_planning": "Shoot", "project_closed": "Closed", "archived": "Archived"} %}
     {% set _gal = (galleries | selectattr('id', 'equalto', p.gallery_id) | first) if p.gallery_id else none %}
     {% set _prop = proposals | first %}
     {% set _ct = contracts | first %}
@@ -50,7 +63,7 @@
           <span class="room-pill">{{ stage_label.get(p.status, p.status) }}</span>
           {% if stock_chip and sr_enabled() %}<span class="sr-stockchip sr-mono">{{ stock_chip }}</span>{% endif %}
         </div>
-        <p class="room-sub">{{ p.client_name }}{% if p.client_email %} · {{ p.client_email }}{% endif %}{% if p.shoot_date %} · shoot {{ p.shoot_date }}{% endif %}{% if _gal %} · {{ _gal.title }}{% endif %}</p>
+        <p class="room-sub">{{ p.client_name }}{% if p.client_email %} · {{ p.client_email }}{% endif %}{% if p.shoot_date %} · Project date {{ p.shoot_date }}{% endif %}{% if _gal %} · {{ _gal.title }}{% endif %}</p>
       </div>
       <div class="room-money">
         {% if in_play %}<b>${{ in_play|usd0 }}</b><span>in play</span>{% endif %}
@@ -65,14 +78,14 @@
     </header>
 
     {# ── Journey timeline — where this project stands, with real dates ── #}
-    <div class="room-journey" aria-label="Project journey">
+    <div class="room-journey" role="region" aria-label="Project journey" tabindex="0">
       {% set subs = {
         0: (p.created_at[:10] if p.created_at else ""),
         1: "",
         2: (_prop.status if _prop else "on inquiry"),
         3: (_ct.status if _ct else "on acceptance"),
         4: ("$" + (_inv.deposit_cents|usd0) if _inv and _inv.deposit_cents else ""),
-        5: (p.shoot_date or "not set"),
+        5: ((workspace.visits[0].start_utc | localtime("%b %-d")) if workspace.visits else ("past" if workspace.previous else "unconfirmed")),
         6: (_gal.title if _gal else "same week")
       } %}
       {% for s in statuses[:7] %}
@@ -88,6 +101,9 @@
       </div>
       {% endfor %}
     </div>
+
+    {% include "admin/_project_workspace.html" %}
+    {% include "admin/_gallery_history.html" %}
 
     {# ── The focused row (3h): delivery workbench · money · the wire ──────
        Screening Room IA — the kill switch restores the pre-redesign page,
@@ -139,7 +155,7 @@
           <div class="panel-head">
             <h2>Proposals</h2>
             <form method="post" action="/admin/studio/projects/{{ p.id }}/proposals" class="inline-form">
-              <select name="preset">
+              <select name="preset" aria-label="Proposal preset">
                 <option value="blank">Blank</option>
                 <optgroup label="Real Estate">
                   <option value="realestate_essentials">Essentials — $250 · 25 MLS stills</option>
@@ -193,7 +209,7 @@
           <div class="panel-head">
             <h2>Contracts</h2>
             <form method="post" action="/admin/studio/projects/{{ p.id }}/contracts" class="inline-form">
-              <select name="template_key">
+              <select name="template_key" aria-label="Contract template">
                 <option value="standard">Standard photography agreement</option>
                 <optgroup label="Drafts — attorney review required">
                   <option value="photography_services">Photography Services Agreement</option>
@@ -304,21 +320,21 @@
           {% endif %}
         </section>
 
-        <section class="panel">
+        <section class="panel" id="project-shots">
           <div class="panel-head">
             <h2>Shot list <span class="muted">{{ shots|length }} shot{{ "s" if shots|length != 1 }}</span></h2>
             <form method="post" action="/admin/studio/projects/{{ p.id }}/shots" class="inline-form">
               <input type="text" name="title" placeholder="Shot (e.g. Plated hero, three-quarter)" required>
-              <select name="category">
+              <select name="category" aria-label="Category">
                 <option value="">— category —</option>
                 {% for c in shot_categories %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
               </select>
-              <select name="priority">
+              <select name="priority" aria-label="Priority">
                 {% for pr in shot_priorities %}
                 <option value="{{ pr }}" {% if pr == "want" %}selected{% endif %}>{{ pr }}</option>
                 {% endfor %}
               </select>
-              <input type="number" name="sort_order" value="0" style="width:4em" title="display order">
+              <input type="number" name="sort_order" value="0" style="width:4em" title="display order" aria-label="Display order">
               <button type="submit" class="ghost">Add shot</button>
             </form>
           </div>
@@ -332,19 +348,19 @@
           {% endfor %}
           <div class="table-scroll">
           <table class="list">
-            <tr><th class="num">#</th><th>Shot</th><th>Category</th><th>Priority</th><th>Note</th><th></th></tr>
+            <tr><th class="num">#</th><th>Shot</th><th>Category</th><th>Priority</th><th>Note</th><th><span class="sr-only">Actions</span></th></tr>
             {% for s in shots %}
             <tr>
-              <td><input type="number" form="shot-{{ s.id }}" name="sort_order"
+              <td><input type="number" form="shot-{{ s.id }}" name="sort_order" aria-label="Order"
                          value="{{ s.sort_order }}" style="width:4em"></td>
-              <td><input type="text" form="shot-{{ s.id }}" name="title" value="{{ s.title }}" required></td>
-              <td><select form="shot-{{ s.id }}" name="category">
+              <td><input type="text" form="shot-{{ s.id }}" name="title" aria-label="Shot" value="{{ s.title }}" required></td>
+              <td><select form="shot-{{ s.id }}" name="category" aria-label="Category">
                 <option value="">—</option>
                 {% for c in shot_categories %}
                 <option value="{{ c }}" {% if s.category == c %}selected{% endif %}>{{ c }}</option>
                 {% endfor %}
               </select></td>
-              <td><select form="shot-{{ s.id }}" name="priority">
+              <td><select form="shot-{{ s.id }}" name="priority" aria-label="Priority">
                 {% for pr in shot_priorities %}
                 <option value="{{ pr }}" {% if s.priority == pr %}selected{% endif %}>{{ pr }}</option>
                 {% endfor %}
@@ -389,7 +405,7 @@
           <div class="panel-head">
             <h2>Testimonial requests</h2>
             <form method="post" action="/admin/studio/projects/{{ p.id }}/testimonial-request" class="inline-form">
-              <select name="gallery_id">
+              <select name="gallery_id" aria-label="Gallery">
                 <option value="">— no gallery —</option>
                 {% for g in galleries %}
                 <option value="{{ g.id }}" {% if p.gallery_id == g.id %}selected{% endif %}>{{ g.title }}</option>
@@ -420,6 +436,25 @@
 
       <aside class="room-col project-rail">
 
+        <section class="panel">
+          <div class="panel-head"><h2>Task workflow</h2></div>
+          <p>Plan prep, editing and follow-up around confirmed shoots.</p>
+          <a class="sr-btn sr-btn--ghost" href="/admin/workflows/{{ p.id }}">Review workflow &rarr;</a>
+        </section>
+
+        <section class="panel" id="project-closeout">
+          <h2>Project closeout</h2>
+          {% if p.status in ('project_closed','archived') %}
+          <p>Use project settings to reopen this job. Preview the workflow before enabling it again.</p>
+          {% endif %}
+          {% if p.status != 'project_closed' %}
+          <a class="sr-btn sr-btn--ghost" href="/admin/studio/projects/{{ p.id }}/closeout">Review closeout</a>
+          {% endif %}
+          {% if p.status != 'archived' %}
+          <a class="sr-btn sr-btn--ghost" href="/admin/studio/projects/{{ p.id }}/closeout?status=archived">Review archive</a>
+          {% endif %}
+        </section>
+
         <section class="panel room-settings">
           <details>
           <summary><h2>Project settings</h2></summary>
@@ -434,6 +469,7 @@
             </label>
             <label>Gallery
               <select name="gallery_id">
+                {% if p.gallery_id in gallery_history.disputed %}<option value="{{ p.gallery_id }}" selected>Conflicting link · review before sharing</option>{% endif %}
                 <option value="">— none —</option>
                 {% for g in galleries %}
                 <option value="{{ g.id }}" {% if p.gallery_id == g.id %}selected{% endif %}>{{ g.title }}</option>

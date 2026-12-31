@@ -33,9 +33,10 @@ be your outage alarm. **Neither replaces the other; run both.**
 Point any external uptime service at `https://kleephotography.com/healthz` every
 1–5 minutes.
 
-**Assert on HTTP 200 and on the body being exactly `{"ok": true}`.** That is the
+**Assert on HTTP 200 and on the body being exactly `{"ok":true}`.** That is the
 whole public contract now and it is stable — the endpoint answers 503 with
-`{"ok": false}` when the database probe fails or times out. Asserting the body
+`{"ok":false}` when the database probe fails or times out. There is no space
+after the colon, so an exact match must not have one either. Asserting the body
 too is worth the extra line: it catches DNS or proxy misrouting to some *other*
 service that also happens to answer 200 on `/healthz`.
 
@@ -55,6 +56,40 @@ which is the safe default; the same facts stay visible in Admin → Settings.
 Send its notifications somewhere that is *not* this host and not the same
 Telegram bot the app uses — email or SMS is fine. A monitor that alerts through
 the infrastructure it is monitoring is decoration.
+
+### Reading the failure
+
+What the monitor reports says which half to look at:
+
+| From outside | Means | Look at |
+|---|---|---|
+| 530, `error code: 1033` | Cloudflare has no tunnel connected | the host's power, sleep and network, then `cloudflared`. Mise itself may be fine |
+| 502 / 504 | the tunnel is up, Mise is not answering | `mise.service`: crashed, wedged, or starved of memory |
+| 503, `{"ok":false}` | Mise is up, its database probe failed | disk space, then the `mise` journal |
+
+If the tunnel drops for hours and comes back by itself, suspect the **host** before
+`cloudflared`, which reconnects within seconds once it has a network. These are all
+read-only; put the outage window in the last two:
+
+```sh
+last -x reboot shutdown | head -20                      # did it reboot or power off?
+journalctl --list-boots | tail -10
+journalctl -k -g 'PM: suspend' --since '30 days ago' --no-pager | tail -20   # did it sleep?
+systemctl is-enabled sleep.target suspend.target        # "masked" = cannot sleep
+systemctl list-units --all 'cloudflared*'               # the unit's name on this host
+systemctl show <cloudflared-unit> -p Restart -p NRestarts -p ActiveEnterTimestamp
+journalctl -u <cloudflared-unit> --since '<start>' --until '<end>' --no-pager | tail -50
+journalctl -k --since '<start>' --until '<end>' --no-pager | grep -iE 'link is|carrier|oom|out of memory'
+```
+
+A journal with **no lines at all** for the window is the answer, not a dead end: the
+machine was off or asleep.
+
+If it was sleeping, stop it from ever doing so:
+
+```sh
+sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
+```
 
 ## Legs 2 and 3 — dead-man's switches
 
