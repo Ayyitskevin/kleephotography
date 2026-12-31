@@ -430,3 +430,32 @@ def test_invalid_detour_origin_falls_back_to_standalone(admin, origin):
         follow_redirects=False,
     )
     assert result.headers["location"] == f"{ROOT}/{pid}/outreach"
+
+
+def test_history_filter_rechecks_removed_prospect_without_switching_to_next(admin):
+    pid = prospect("No longer due", "2037-04-16")
+    prospect("Still due")
+    before = counts()
+    res = admin.get(
+        f"{ROOT}/review-work?review=due&prospect_id={pid}&history=task",
+        headers={"HX-Target": "prospect-history"},
+    )
+    assert res.headers["HX-Redirect"] == f"{ROOT}/review-work?review=due&q=&prospect_id={pid}"
+    assert "history" not in res.context and "data-contact-form" not in res.text
+    assert "This prospect is no longer in this queue" in admin.get(res.headers["HX-Redirect"]).text
+    assert counts() == before
+
+
+def test_history_links_keep_only_validated_navigation_and_reset_page(admin):
+    pid = prospect("Hill & Dale")
+    url = f"{ROOT}/{pid}"
+    for query in (
+        "board=1&q=Hill+%26+Dale&specialty=re&show_held=1",
+        f"review=due&q=Hill+%26+Dale&review_origin={pid}",
+    ):
+        response = admin.get(f"{url}?{query}&history=task&history_before=bad&unrelated=value")
+        history = response.context["history"]
+        assert history["kind"] == "task" and history["notice"]
+        for key, _, link in history["filters"]:
+            assert link == f"{url}?{query}&history={key}#prospect-history"
+        assert 'id="prospect-history"' in response.text and "open>" in response.text

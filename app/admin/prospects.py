@@ -142,7 +142,10 @@ def _form(
     status=200,
     expected_qualification=None,
 ):
-    activity = prospect_followups.detail_context(prospect_id) if prospect_id else {}
+    activity = {}
+    if prospect_id:
+        activity = prospect_followups.detail_context(prospect_id)
+        activity["history"] = prospect_followups.history_context(request, prospect_id)
     return templates.TemplateResponse(
         request,
         "admin/prospect_form.html",

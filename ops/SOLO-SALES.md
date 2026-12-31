@@ -704,8 +704,7 @@ The proposed [sales workbench build specification](SALES-WORKBENCH-SPEC.md)
 expands the next work into review navigation/handoff, history, internal notes,
 Home commitments and outbound reporting. It records current behavior separately
 from planned features, with explicit data, retry, policy and acceptance contracts.
-S1 and the S2 candidate are implemented above/below; continue with S3 unified history after S2 review and merge, one
-slice per PR. The original specification PR #168 changed documentation only.
+See [Reading prospect history](#reading-prospect-history) for S3. The original specification PR #168 changed documentation only.
 
 Specification review (12 November 2026): reconciled current behavior against main
 `0c9a8f0` and the source tables/routes, checked 46 local Markdown links, and ran
@@ -806,3 +805,21 @@ schedules the next one. A pending step that is due has no preselected answer.
 Quick actions can also set a next step when none is pending. Closing a prospect that
 still has one names it. "Review all due" counts what guided review will show, which
 ignores the specialty filter. Without script, the form opens on the board page.
+
+## Reading prospect history
+
+Open **History** on a prospect or during guided review. Choose **Contact** to narrow
+the list to a channel, **Task** to see follow-up changes or **Handoff** to open the
+linked project. **All** restores the full timeline. Filtering never posts a form.
+With HTMX enabled, the history updates in place. Save edits before following a
+full-page link when JavaScript is off.
+
+The newest 50 entries appear first, ordered by the time they were recorded.
+Use **Older entries** to continue or **Newest entries** to refresh. A call entered
+today for last week appears near the top. **Happened on** shows the call date,
+which still determines the last attempt and reply summaries.
+
+Each contact and handoff appears once. The action count covers distinct tasks.
+A single task can have several recorded changes. Only recorded task changes
+appear in history, so a pending action can be visible above it without a
+corresponding scheduling entry. Nothing here sends a message or marks work done.
