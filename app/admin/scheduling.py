@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from .. import audit, booking_notify, db, gcal, scheduling, security
+from .. import audit, db, gcal, jobs, scheduling, security
 from ..render import templates
 
 log = logging.getLogger("mise.admin.scheduling")
@@ -644,6 +644,8 @@ def admin_cancel(booking_id: int):
                 WHERE id=? AND status='pending_payment'""",
             (booking_id,),
         )
-    elif scheduling.cancel(b["token"], "Cancelled by Kevin Lee Photography"):
-        booking_notify.cancelled(booking_id, by_admin=True)
+    else:
+        jobs.run_now(
+            scheduling.cancel(b["token"], "Cancelled by Kevin Lee Photography", by_admin=True)
+        )
     return RedirectResponse("/admin/scheduling/bookings", status_code=303)

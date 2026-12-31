@@ -6,10 +6,10 @@ Kept separate from the routes so the public/admin handlers stay thin and the
 step is best-effort and logged — a mail or Notion hiccup must never lose the
 booking, which is already committed before any of this runs (fail loud, not lost).
 
-confirm() is the `booking_confirmation` job, staged in the transaction that
-confirms the booking. A crash part-way through runs it again from the top, so its
-database writes must not repeat; a second copy of an email is the accepted cost
-(ops/AT-LEAST-ONCE.md)."""
+confirm() and cancelled() are the `booking_confirmation` and `booking_cancellation`
+jobs, staged in the transaction that changes the booking. A crash part-way through
+runs the job again from the top, so its database writes must not repeat; a second
+copy of an email is the accepted cost (ops/AT-LEAST-ONCE.md)."""
 
 import datetime as dt
 import logging
@@ -108,7 +108,17 @@ def _link_studio(booking_id: int, inquiry_id: int | None) -> None:
                       WHERE b.id=?""",
             (booking_id,),
         ).fetchone()
-        if not b or b["status"] != "confirmed" or b["client_id"]:  # idempotent on re-run
+        if not b or b["status"] != "confirmed":
+            return
+        if b["client_id"]:  # already linked: a re-run must not create a second project
+            # The first run may have linked Studio without its inquiry row.
+            if inquiry_id and b["project_id"]:
+                con.execute(
+                    """UPDATE inquiries SET converted_at=datetime('now'),
+                          converted_client_id=?, converted_project_id=?
+                       WHERE id=? AND converted_at IS NULL""",
+                    (b["client_id"], b["project_id"], inquiry_id),
+                )
             return
 
         # A reschedule inherits the original booking's client/project — never a new lead.
@@ -319,10 +329,9 @@ def confirm(booking_id: int) -> None:
 
     # Link the booking into the Studio CRM (client always; project for real shoots).
     try:
-        # A rolled-back mirror cannot anchor a project. Let a replay create
-        # the inquiry and link both sides instead of leaving an orphan.
-        if iid is not None:
-            _link_studio(booking_id, iid)
+        # Even when the inquiry row failed: that failure is logged, not retried,
+        # so skipping here would leave the booking out of Studio for good.
+        _link_studio(booking_id, iid)
     except Exception as e:
         log.error("booking %s studio link failed: %s", booking_id, e)
 

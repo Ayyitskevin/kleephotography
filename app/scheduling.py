@@ -566,11 +566,13 @@ def has_confirmed_replacement(booking_id: int) -> bool:
         con.close()
 
 
-def cancel(token: str, reason: str = "") -> bool:
+def cancel(token: str, reason: str = "", by_admin: bool = False) -> list[int]:
     """Cancel the sole confirmed member of a booking lineage.
 
-    Returns True only if one row flipped. Ambiguous legacy split lineages fail
-    closed for operator repair instead of cancelling an arbitrary branch.
+    Returns the queued notification's job id for jobs.run_now, or an empty list if
+    nothing was cancelled. The job commits with the cancellation, so a crash cannot
+    drop the emails or leave the slot on the calendar. Ambiguous legacy split
+    lineages fail closed for operator repair instead of cancelling an arbitrary branch.
     """
     con = db.connect()
     con.isolation_level = None
@@ -581,7 +583,7 @@ def cancel(token: str, reason: str = "") -> bool:
         ).fetchone()
         if booking is None:
             con.execute("ROLLBACK")
-            return False
+            return []
 
         confirmed_lineage = _confirmed_lineage_ids(con, booking["id"])
         if confirmed_lineage != {booking["id"]}:
@@ -591,7 +593,7 @@ def cancel(token: str, reason: str = "") -> bool:
                 confirmed_lineage,
             )
             con.execute("ROLLBACK")
-            return False
+            return []
 
         cur = con.execute(
             """UPDATE bookings SET status='cancelled', cancel_reason=?,
@@ -601,9 +603,12 @@ def cancel(token: str, reason: str = "") -> bool:
         )
         if cur.rowcount != 1:
             con.execute("ROLLBACK")
-            return False
+            return []
+        job_id = jobs.stage(
+            con, "booking_cancellation", {"booking_id": booking["id"], "by_admin": by_admin}
+        )
         con.execute("COMMIT")
-        return True
+        return [job_id]
     except Exception:
         if con.in_transaction:
             try:

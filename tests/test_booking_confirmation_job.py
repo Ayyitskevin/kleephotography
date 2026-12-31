@@ -1,4 +1,4 @@
-"""A confirmed booking and its confirmation commit together.
+"""A booking change and the messages about it commit together.
 
 They used to be two steps: commit the booking, then send the emails and calendar
 invite inline. A process that died in between left a client who had booked, and
@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import booking_notify, config, db, jobs, scheduling
+from app.admin import scheduling as admin_scheduling
 from app.main import app
 from tests.jobtest import freeze_job_pool
 from tests.test_pay_to_book import (
@@ -32,7 +33,7 @@ def client(monkeypatch):
     freeze_job_pool(monkeypatch)
     # event_type deletes its bookings and SQLite reuses the ids, so an earlier
     # test's job would look like this one's.
-    db.run("DELETE FROM jobs WHERE kind='booking_confirmation'")
+    db.run("DELETE FROM jobs WHERE kind IN ('booking_confirmation', 'booking_cancellation')")
     monkeypatch.setattr(config, "STRIPE_WEBHOOK_SECRET", _SECRET)
     with TestClient(app) as c:
         yield c
@@ -239,3 +240,56 @@ def test_cancelled_booking_skips_recovered_confirmation(client, event_type, cras
     jobs._execute(_confirmations(bid)[0]["id"])
     assert touched == []
     assert _booking(event_type)["inquiry_id"] is None
+
+
+def test_a_failed_inquiry_row_still_reaches_studio(client, event_type, crash):  # noqa: F811
+    """The inquiry failure is swallowed, so no later run comes back to add the client."""
+    email = "no-inquiry@example.com"
+    bid, _token, (job_id,) = scheduling.book(
+        event_type, _a_slot(event_type), "No Inquiry", email, "", "", ""
+    )
+    db.run(
+        """CREATE TRIGGER no_inquiry BEFORE UPDATE OF inquiry_id ON bookings
+           BEGIN SELECT RAISE(ABORT, 'killed'); END"""
+    )
+    try:
+        jobs._execute(job_id)
+    finally:
+        db.run("DROP TRIGGER no_inquiry")
+    try:
+        assert db.one("SELECT status FROM jobs WHERE id=?", (job_id,))["status"] == "done"
+        b = db.one("SELECT inquiry_id, client_id FROM bookings WHERE id=?", (bid,))
+        assert b["inquiry_id"] is None and b["client_id"]
+    finally:
+        db.run("UPDATE bookings SET client_id=NULL WHERE id=?", (bid,))
+        db.run("DELETE FROM clients WHERE email=?", (email,))
+
+
+@pytest.mark.parametrize("by_admin", [False, True])
+def test_cancellation_survives_a_crash_after_commit(
+    client,
+    event_type,  # noqa: F811
+    crash,
+    monkeypatch,
+    by_admin,
+):
+    _book(client, event_type, _a_slot(event_type))
+    b = _booking(event_type)
+    told = []
+    monkeypatch.setattr(
+        booking_notify, "cancelled", lambda bid, by_admin: told.append((bid, by_admin))
+    )
+    if by_admin:
+        admin_scheduling.admin_cancel(b["id"])
+    else:
+        client.post(f"/booking/{b['token']}/cancel", data={"reason": "x"}, follow_redirects=False)
+    assert _booking(event_type)["status"] == "cancelled"
+    assert told == []
+
+    (job,) = db.all_("SELECT * FROM jobs WHERE kind='booking_cancellation'")
+    jobs._execute(job["id"])
+    assert told == [(b["id"], by_admin)]
+
+    # A second click cancels nothing, so it tells nobody again.
+    assert scheduling.cancel(b["token"]) == []
+    assert len(db.all_("SELECT 1 FROM jobs WHERE kind='booking_cancellation'")) == 1

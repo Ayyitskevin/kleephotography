@@ -330,6 +330,9 @@ HANDLERS = {
     "inquiry_owner_email": lambda p: inquiry_notify.deliver_owner_email(p["inquiry_id"]),
     "inquiry_acknowledgement": lambda p: inquiry_notify.deliver_acknowledgement(p["inquiry_id"]),
     "booking_confirmation": lambda p: booking_notify.confirm(p["booking_id"]),
+    "booking_cancellation": lambda p: booking_notify.cancelled(
+        p["booking_id"], by_admin=p["by_admin"]
+    ),
     "proposal_decision_notify": lambda p: proposal_notify.deliver_decision(
         p["proposal_id"], p["decision"]
     ),
