@@ -143,7 +143,14 @@ def _ctx_pipeline(today_iso: str) -> dict:
     }
 
 
-def _sales_review(projects, held_clients=frozenset()) -> dict:
+SALES_ACTIONS = {
+    "inquiry_received": "Review outreach",
+    "consultation_call": "Review conversation",
+    "proposal_sent": "Review proposal follow-up",
+}
+
+
+def _review_rows(projects, held_clients):
     """A review queue, never a send schedule or a claim that contact is due.
 
     Reuse the pipeline projection and its value semantics. A missing client
@@ -151,19 +158,14 @@ def _sales_review(projects, held_clients=frozenset()) -> dict:
     the existing stage/creation fallback. The caller supplies held clients;
     no clock, query or write here.
     """
-    actions = {
-        "inquiry_received": "Review outreach",
-        "consultation_call": "Review conversation",
-        "proposal_sent": "Review proposal follow-up",
-    }
     rows = []
     for p in projects:
-        if p["status"] not in actions or (held_clients and p["client_id"] in held_clients):
+        if p["status"] not in SALES_ACTIONS or (held_clients and p["client_id"] in held_clients):
             continue
         age = p["days_quiet"]
         if age is None or age < QUIET_DAYS:
             continue
-        rows.append({"project": p, "action": actions[p["status"]]})
+        rows.append({"project": p, "action": SALES_ACTIONS[p["status"]]})
     rows.sort(
         key=lambda r: (
             -r["project"]["days_quiet"],
@@ -171,7 +173,43 @@ def _sales_review(projects, held_clients=frozenset()) -> dict:
             r["project"]["id"],
         )
     )
+    return rows
+
+
+def _sales_review(projects, held_clients=frozenset()) -> dict:
+    rows = _review_rows(projects, held_clients)
     return {"sales_review": rows[:5], "sales_review_total": len(rows)}
+
+
+def sales_review_page(today_iso, q, stage, page):
+    """Search only visible identities and apply the board's holds before paging."""
+    projects = _ctx_pipeline(today_iso)["projects"]
+    held = outreach.held_ids(outreach.read_index(today_iso), "clients")
+    needle = q.casefold()
+    rows = [
+        row
+        for row in _review_rows(projects, held)
+        if (not stage or row["project"]["status"] == stage)
+        and (
+            not needle
+            or any(
+                needle in (row["project"][key] or "").casefold()
+                for key in ("title", "company", "client_name")
+            )
+        )
+    ]
+    total = len(rows)
+    size = 20
+    page = max(1, min(page, (total + size - 1) // size))
+    start = (page - 1) * size
+    return {
+        "opportunities": rows[start : start + size],
+        "total": total,
+        "page": page,
+        "start": start + 1,
+        "more": start + size < total,
+        "quiet_days": QUIET_DAYS,
+    }
 
 
 def _ctx_inquiries() -> dict:

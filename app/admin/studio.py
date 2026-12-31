@@ -7,7 +7,7 @@ import shutil
 from typing import Annotated
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from .. import (
@@ -35,6 +35,7 @@ from .project_context import (
     client_projects,
     gallery_activity,
     project_events,
+    review_work,
     workspace,
 )
 from .studio_context import _studio_context
@@ -78,6 +79,27 @@ def studio_home(request: Request):
     context = _studio_context(request)
     context["stranded"] = closeout.recovery()
     return templates.TemplateResponse(request, "admin/studio.html", context)
+
+
+@router.get("/sales-review", response_class=HTMLResponse)
+def review_sales(
+    request: Request, q: str = Query("", max_length=200), stage: str = "", page: int = 1
+):
+    if stage and stage not in studio_context.SALES_ACTIONS:
+        raise HTTPException(400, "Choose a sales stage.")
+    q = q.strip()
+    context = studio_context.sales_review_page(_today().isoformat(), q, stage, page)
+    return templates.TemplateResponse(
+        request,
+        "admin/sales_review.html",
+        {
+            **context,
+            "q": q,
+            "stage": stage,
+            "stages": {key: STAGE_LABELS[key] for key in studio_context.SALES_ACTIONS},
+            "work": review_work([r["project"]["id"] for r in context["opportunities"]]),
+        },
+    )
 
 
 @router.get("/activity", response_class=HTMLResponse)

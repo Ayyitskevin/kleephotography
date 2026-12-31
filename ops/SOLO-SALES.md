@@ -10,7 +10,18 @@ The Board shows up to five early-stage opportunities with an existing pipeline
 `days_quiet` of at least seven days, oldest first, then recorded value, then ID.
 The total includes matching opportunities beyond the first five. Every project
 remains in the Board/List/Map. The queue refreshes with the whole-board HTMX
-fragment after an existing stage move; it is available without JavaScript.
+fragment after an existing stage move. The preview works without JavaScript.
+
+**Review all** opens the full list in the same order. Search by project title,
+company or client name and optionally select a stage. Filters apply before the
+20-project page limit. Back returns to the filtered list after checking a
+project. A client-wide outreach hold excludes all of that client’s projects.
+A shared name alone never combines clients.
+
+Each row shows the next open project task and the nearest current or upcoming
+confirmed visit, when available. Check other listings for the same agent using
+the client link. A quiet project can still have a confirmed shoot. Reviewing
+this list creates no reminders and sends no messages.
 
 Only inquiry_received, consultation_call and proposal_sent qualify. This is an
 advisory review list, not scheduled tasks, a reply detector or permission to send.

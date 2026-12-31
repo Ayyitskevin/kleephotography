@@ -115,8 +115,9 @@ def run(*, check=False):
                         ),
                     )
                     project_id = db.run(
-                        "INSERT INTO projects (client_id,title,status,shoot_date,notes) "
-                        "VALUES (?, ?, 'consultation_call', '2037-05-01', ?)",
+                        "INSERT INTO projects (client_id,title,status,shoot_date,notes,created_at,stage_changed_at) "
+                        "VALUES (?, ?, 'consultation_call', '2037-05-01', ?, "
+                        "datetime('now','-30 days'),datetime('now','-12 days'))",
                         (
                             client_id,
                             f"{viewport} Existing opportunity",
