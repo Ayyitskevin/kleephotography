@@ -177,11 +177,16 @@ def test_review_paginates_and_stale_link_never_selects_another_client(admin):
     last = ids[-1]
     page = admin.get("/admin/inbox?tab=review&offset=100")
     assert page.context["counts"]["review"] == 101
+    assert "data-thread-open" not in page.text
+    opened = admin.get(f"/admin/inbox?tab=review&sel={last}&offset=100")
+    assert "data-thread-open" in opened.text
+    assert 'href="/admin/inbox?tab=review&amp;offset=100"' in opened.text
     assert [row["id"] for row in page.context["threads"]] == [last]
     assert admin.get(f"/admin/inbox?tab=review&sel={last}").context["active"]["id"] == last
     _message(last, "out", "Thanks for reaching out.", "email")
     stale = admin.get(f"/admin/inbox?tab=review&sel={last}")
     assert stale.context["active"] is None
+    assert "data-thread-open" not in stale.text
     assert stale.context["counts"]["review"] == 100
 
 

@@ -9,7 +9,11 @@
    snippet fill is delegated in /static/behaviors.js (data-snippet). #}
 {% block topbar %}{% endblock %}
 {% block admin_body %}
-<main class="ib">
+{% set selected = active and request.query_params.get('sel') == active.id|string %}
+<main class="ib"{% if selected %} data-thread-open{% endif %}>
+  {% if selected %}
+  <a class="ib-back" href="/admin/inbox?tab={{ tab }}{% if offset %}&amp;offset={{ offset }}{% endif %}">&larr; Back to {{ "Review" if tab == "review" else "Inbox" }}</a>
+  {% endif %}
 
   {# ── PANE 1: threads ── #}
   <div class="ib-threads">
