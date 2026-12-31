@@ -37,6 +37,7 @@ SELECT p.*,
          LIMIT 1) AS latest_response_outcome,
        lc.occurred_on AS last_contact_on,
        lc.direction AS last_contact_direction,
+       lc.channel AS last_contact_channel,
        lc.outcome AS last_contact_outcome,
        (SELECT COUNT(*)
           FROM prospect_message_drafts d
@@ -99,6 +100,26 @@ def _card_sort_key(card: dict) -> tuple:
     return (rank, date, card["id"])
 
 
+def _matched_prospects(con, q, today):
+    sql = _PROSPECT_BOARD_SQL + (
+        " WHERE instr(lower(p.business || ' ' || p.contact_name || ' ' || p.email || ' ' "
+        "|| p.phone), lower(?)) > 0 ORDER BY p.id ASC"
+    )
+    policies = outreach.index(con, today)["prospects"]
+    for row in con.execute(sql, (q,)):
+        yield dict(row), policies[row["id"]]
+
+
+def replies_for_review(con, q: str, today: str) -> list[dict]:
+    """One current record per prospect, before the board or list display limits."""
+    rows = [
+        {**row, "title": row["task_title"], "outreach": policy}
+        for row, policy in _matched_prospects(con, q, today)
+        if rules.reply_for_review(row, held=policy["held"])
+    ]
+    return sorted(rows, key=lambda row: (row["last_contact_on"], row["id"]))
+
+
 def board_projection(
     *,
     today: str,
@@ -110,17 +131,12 @@ def board_projection(
     """Build the full server-computed Outbound Sales Kanban view model in one read snapshot."""
     clean_q = (q or "").strip()[:200]
     clean_spec = specialty if specialty in specialties.SPECIALTIES else ""
-    sql = _PROSPECT_BOARD_SQL + (
-        " WHERE instr(lower(p.business || ' ' || p.contact_name || ' ' || p.email || ' ' "
-        "|| p.phone), lower(?)) > 0 ORDER BY p.id ASC"
-    )
-
     with closing(db.connect()) if connection is None else nullcontext(connection) as con:
         if connection is None:
             con.execute("BEGIN")
-        policies = outreach.index(con, today)["prospects"]
         cards = [
-            _enrich_card(dict(r), policies[r["id"]], today) for r in con.execute(sql, (clean_q,))
+            _enrich_card(row, policy, today)
+            for row, policy in _matched_prospects(con, clean_q, today)
         ]
 
     def is_due(card):
@@ -128,6 +144,9 @@ def board_projection(
 
     # Guided review searches by text only, so its count must ignore the specialty.
     review_due_count = sum(1 for c in cards if is_due(c))
+    review_reply_count = sum(
+        rules.reply_for_review(card, held=card["outreach"]["held"]) for card in cards
+    )
     if clean_spec:
         cards = [c for c in cards if c["specialty"] == clean_spec]
 
@@ -178,6 +197,7 @@ def board_projection(
         "active_count": active_count,
         "due_count": due_count,
         "review_due_count": review_due_count,
+        "review_reply_count": review_reply_count,
         "unplanned_count": unplanned_count,
         "held_count": held_count,
         "closed_count": lane_counts["closed"],
