@@ -77,3 +77,24 @@ test('From project activity, inspect the exact gallery attempt without retrying 
   await expect(target).toContainText('Check sent mail before resending.');
   expect(writes).toEqual([]);
 });
+
+test('Client activity opens the originating session and returns to the feed', async ({ page }, info) => {
+  await page.goto('/admin/login');
+  await page.getByLabel('Password', { exact: true }).fill('test-pw');
+  await page.getByRole('button', { name: 'Take the deck' }).click();
+  await expect(page).toHaveURL(/\/admin\/home$/);
+  const number = info.project.name === 'desktop' ? 1 : 2;
+  await page.goto('/admin/studio/clients/' + number);
+  await page.getByRole('link', { name: 'Activity', exact: true }).press('Enter');
+  await expect(page.locator('#activity')).toBeFocused();
+  const row = page.locator('.timeline-email').filter({ hasText: 'Session planning' });
+  await expect(row).toContainText('Feb 28, 2037 · 8:00 PM EST');
+  const session = row.getByRole('link', { name: 'Project #' + number + ' · ' + info.project.name + ' Existing opportunity' });
+  await expect(session).toHaveAttribute('href', '/admin/studio/projects/' + number + '#project-activity');
+  await session.press('Enter');
+  await expect(page.locator('#project-activity')).toBeInViewport();
+  await expect(page.locator('.timeline-email')).toContainText('Session planning');
+  await page.goBack();
+  await expect(page).toHaveURL(/\/clients\/\d+#activity$/);
+  await expect(session).toBeInViewport();
+});
