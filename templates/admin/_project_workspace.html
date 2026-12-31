@@ -1,4 +1,4 @@
-{% macro visit(b) %}
+{% macro visit(b, board_url) %}
   {% set specialty = b.slug.split('-')[0] %}
   <p id="visit-{{ b.id }}" tabindex="-1"><strong>{{ b.event_name }}</strong><br>
     {{ b.start_utc | localtime("%a %b %-d, %Y") }}<br>
@@ -21,7 +21,7 @@
       <p>Not recorded for this visit · {{ b.missing_intake | join(", ") }}</p>
     {% endif %}
     {% if b.prep_task %}
-      <p><a href="/admin/tasks#task-{{ b.prep_task.id }}">Open prep task{% if b.prep_task.due_date %} · due {{ b.prep_task.due_date }}{% endif %}</a></p>
+      <p><a href="{{ board_url }}#task-{{ b.prep_task.id }}">Open prep task{% if b.prep_task.due_date %} · due {{ b.prep_task.due_date }}{% endif %}</a></p>
     {% endif %}
   {% endif %}
 {% endmacro %}
@@ -38,18 +38,18 @@
       {% for b in w.visits %}
         {% if loop.first %}
           <span class="sr-mono">{{ "In progress" if b.started else "Confirmed" }}</span>
-          {{ visit(b) }}
+          {{ visit(b, w.board_url) }}
         {% else %}
           <details>
             <summary>{{ b.event_name }} · {{ b.start_utc | localtime }}{% if b.missing_intake %} · Check listing details{% endif %}{% if b.prep_task %} · Prep task open{% endif %}</summary>
-            {{ visit(b) }}
+            {{ visit(b, w.board_url) }}
           </details>
         {% endif %}
       {% else %}
         <p class="muted">No upcoming confirmed booking</p>
       {% endfor %}
       {% if w.previous %}
-        <details><summary>Last booking · {{ w.previous.start_utc | localtime("%b %-d, %Y") }}</summary>{{ visit(w.previous) }}</details>
+        <details><summary>Last booking · {{ w.previous.start_utc | localtime("%b %-d, %Y") }}</summary>{{ visit(w.previous, w.board_url) }}</details>
       {% endif %}
       <a href="/admin/scheduling/bookings">Bookings &rarr;</a>
     </div>
@@ -79,7 +79,7 @@
       {% else %}
         <p class="muted">No open project tasks</p>
       {% endif %}
-      <p><a href="/admin/tasks">Task board &rarr;</a></p>
+      <p><a href="{{ w.board_url }}">All tasks for this project &rarr;</a></p>
       <p><a href="/admin/studio/projects/{{ p.id }}/shots/plan">Shot plan · {{ shots|length }}</a> · <a href="#project-shots">Edit list</a></p>
       {% if delivery %}<a href="/admin/galleries/{{ delivery.gallery.id }}">Gallery · {{ delivery.ready }}/{{ delivery.total }} processed</a>{% endif %}
     </div>

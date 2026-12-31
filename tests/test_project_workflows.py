@@ -235,10 +235,10 @@ def test_workspace_maps_prep_to_the_current_booking_and_respects_manual_choices(
     ]
     assert workspace["action"] == {
         "label": "Review prep task",
-        "url": f"/admin/tasks#task-{prep[evening]}",
+        "url": f"/admin/tasks?project_id={s.a}#task-{prep[evening]}",
     }
     for tid in prep.values():
-        assert f'href="/admin/tasks#task-{tid}"' in page.text
+        assert f'href="/admin/tasks?project_id={s.a}#task-{tid}"' in page.text
         assert f'id="task-{tid}"' in s.web.get("/admin/tasks").text
     assert [dict(r) for r in tasks(s)] == before
     db.run("UPDATE tasks SET done=1 WHERE id=?", (prep[evening],))

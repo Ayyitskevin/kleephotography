@@ -113,7 +113,7 @@ def test_exact_conversation_and_task_links_without_side_effects(job):
         page = client.get(url)
         ws = page.context["workspace"]
         assert ws["task"]["total"] == 2 and ws["task"]["id"] == tid
-        assert ws["action"]["url"] == f"/admin/tasks#task-{tid}"
+        assert ws["action"]["url"] == f"/admin/tasks?project_id={pid}#task-{tid}"
         assert "Overdue" in page.text and "Check access" in page.text
         assert "Listing brief" in page.text and "New access window" in page.text
         assert "Private other job" not in page.text

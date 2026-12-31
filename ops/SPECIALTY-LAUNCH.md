@@ -59,6 +59,12 @@ original visit, review the schedule before relying on the task board. The
 workspace omits the ambiguous link. Viewing the project never enrolls it in
 a workflow or creates a task.
 
+Use **All tasks for this project** to see outstanding work and up to 12
+recent completions for this job. Check the project number if two listings
+share a title. **Add task** on that board attaches the new task to this job.
+Opening, completing or reopening a task keeps the same project in view.
+**All tasks** returns to the studio board. Prospect follow-ups stay separate.
+
 Suggested setup (durations/buffers are starting points — adjust to taste):
 
 | Field | Real Estate | Portrait session | F&B shoot |

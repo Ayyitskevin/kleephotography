@@ -1,31 +1,48 @@
 {% extends "admin/base_admin.html" %}
-{% block title %}Tasks · Mise{% endblock %}
+{% block title %}Tasks · {% if project %}{{ project.title }} · {% endif %}Mise{% endblock %}
 {% block topbar %}
 <header class="admin-topbar pgtop">
   <div class="pgtop-lead">
-    <h1>Tasks</h1>
+    <h1>Tasks{% if project %} · {{ project.title }}{% endif %}</h1>
     <p class="pgtop-sub"><b class="pos">{{ open_count }} open</b> · {{ done_week }} done this week</p>
   </div>
   <div class="pgtop-actions">
+    {% if project %}
+    <a class="pgtop-link" href="/admin/studio/projects/{{ project.id }}#job-heading">Back to project</a>
+    <a class="pgtop-link" href="/admin/tasks">All tasks</a>
+    {% else %}
     <a class="pgtop-link" href="/admin/workflows">Workflows</a>
     <a class="pgtop-link" href="/admin/studio/prospects/follow-ups">Prospect follow-ups</a>
+    {% endif %}
+    {% if not project or project.status != 'archived' %}
     <button type="button" class="pgtop-new" id="tk-add-btn" aria-expanded="false">
       <span class="qc-plus" aria-hidden="true">+</span> Add task</button>
+    {% endif %}
   </div>
 </header>
 {% endblock %}
 {% block admin_body %}
 <main class="admin-main">
+  {% if project %}
+  <p class="muted" style="overflow-wrap: anywhere">Project #{{ project.id }} · {{ project.company or project.client_name }}{% if project.status == 'archived' %} · Archived{% endif %}
+    · All open tasks and up to 12 recent completions for this session.</p>
+  {% endif %}
   {% if held_count %}<p><a href="/admin/studio/prospects/follow-ups?filter=held">{{ held_count }} prospect follow-up{{ 's' if held_count != 1 }} on hold</a> · Dates and history are retained.</p>{% endif %}
+  {% if not project or project.status != 'archived' %}
   <form method="post" action="/admin/tasks" class="tk-add-form" id="tk-add" hidden>
-    <input type="text" name="title" placeholder="What needs doing?" required maxlength="200">
+    <input type="text" aria-label="Task title" name="title" placeholder="What needs doing?" required maxlength="200">
     <input type="date" name="due_date" aria-label="Due date">
+    {% if project %}
+    <input type="hidden" name="board_project_id" value="{{ project.id }}">
+    {% else %}
     <select name="project_id" aria-label="Session">
       <option value="">No session</option>
       {% for p in projects %}<option value="{{ p.id }}">{{ p.title }}</option>{% endfor %}
     </select>
+    {% endif %}
     <button type="submit">Add</button>
   </form>
+  {% endif %}
 
   <div class="tk-grid">
     {% for col in columns %}
@@ -42,6 +59,7 @@
         {% else %}
         <form method="post" action="/admin/tasks/{{ t.id }}/toggle"
               id="task-{{ t.id }}" class="tk-card{% if col.key == 'done' %} is-done{% endif %}">
+          {% if project %}<input type="hidden" name="board_project_id" value="{{ project.id }}">{% endif %}
           <button type="submit" class="tk-check"
                   aria-label="{{ 'Reopen' if col.key == 'done' else 'Mark done' }}">{{ '✓' if col.key == 'done' }}</button>
         {% endif %}
