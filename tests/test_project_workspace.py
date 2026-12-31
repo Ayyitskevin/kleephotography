@@ -318,3 +318,89 @@ def test_calendar_past_bookings_open_the_job_even_when_history_is_collapsed(job)
     assert [e["url"] for e in entries] == [url + "#job-heading"]
     assert entries[0]["label"].startswith("20:30 ")
     assert not client.get("/admin/calendar?year=2000&month=1").context["has_events"]
+
+
+def test_activity_shows_recorded_stage_moves_with_id_ties_and_no_claim_of_delivery(job):
+    client, url, _, pid, _ = job
+    assert (
+        client.post(
+            url + "/status", data={"status": "consultation_call"}, follow_redirects=False
+        ).status_code
+        == 303
+    )
+    for _ in range(2):
+        assert (
+            client.post(
+                url, data={"title": "Oak Street", "status": "proposal_sent"}, follow_redirects=False
+            ).status_code
+            == 303
+        )
+    db.run("UPDATE projects SET created_at='2034-01-01 01:00:00' WHERE id=?", (pid,))
+    db.run("UPDATE audit_log SET created_at='2034-01-01 02:00:00' WHERE entity_id=?", (pid,))
+    before = db.one("SELECT COUNT(*) n FROM audit_log")["n"]
+    page = client.get(url)
+    assert [event["text"] for event in page.context["timeline"]] == [
+        "Stage changed from Intro call to Proposal",
+        "Stage changed from Inquiry to Intro call",
+    ]
+    assert "Dec 31, 2033 · 9:00 PM EST" in page.text
+    assert 'href="#project-activity"' in page.text
+    assert 'id="project-activity"' in page.text
+    assert db.one("SELECT COUNT(*) n FROM audit_log")["n"] == before
+    assert not db.one("SELECT 1 FROM emails_log")
+
+
+def test_activity_is_scoped_and_ignores_unknown_or_malformed_changes(job):
+    client, url, cid, pid, _ = job
+    db.run("UPDATE projects SET created_at='2031-02-04 00:00:00' WHERE id=?", (pid,))
+    sibling = db.run("INSERT INTO projects(client_id,title) VALUES (?, 'Other job')", (cid,))
+    valid = '{"status":["session_planning","project_closed"]}'
+    for kind, key, action, diff, day in (
+        ("project", sibling, "stage_move", valid, "2031-02-05"),
+        ("client", pid, "stage_move", valid, "2031-02-05"),
+        ("project", pid, "update", valid, "2031-02-05"),
+        ("project", pid, "stage_move", valid, "2031-02-03"),
+        ("project", pid, "stage_move", None, "2031-02-05"),
+        ("project", pid, "stage_move", "not-json", "2031-02-05"),
+        ("project", pid, "stage_move", '["private"]', "2031-02-05"),
+        ("project", pid, "stage_move", '{"status":[{},[]]}', "2031-02-05"),
+        ("project", pid, "stage_move", '{"status":["archived","<private>"]}', "2031-02-05"),
+        ("project", pid, "stage_move", '{"status":["archived","archived"]}', "2031-02-05"),
+    ):
+        db.run(
+            """INSERT INTO audit_log(entity_type,entity_id,action,diff_json,created_at)
+                  VALUES (?,?,?,?,?)""",
+            (kind, key, action, diff, day + " 12:00:00"),
+        )
+    page = client.get(url)
+    assert page.context["timeline"] == []
+    assert "No activity recorded" in page.text and "&lt;private&gt;" not in page.text
+
+
+def test_handoff_and_document_history_interleave_without_copying_prospect_notes(job):
+    client, url, cid, pid, _ = job
+    prospect = db.run("""INSERT INTO prospects(business,source,qualification,business_key,contact_key,notes)
+                         VALUES ('Ridge <Agency>', 'Test', 'potential_fit', 'ridge', '', 'Private research')""")
+    db.run(
+        """INSERT INTO prospect_handoffs
+       (prospect_id,client_id,project_id,operation_key,request_digest,prospect_snapshot,
+        photography_need,task_disposition,created_at)
+       VALUES (?,?,?,lower(hex(randomblob(16))),'test','{}','Listing','none','2034-01-01 01:00:00')""",
+        (prospect, cid, pid),
+    )
+    for hour in ("00", "02"):
+        db.run(
+            """INSERT INTO emails_log(project_id,doc_kind,to_email,subject,created_at)
+                  VALUES (?,'other','studio@example.test','Job question',?)""",
+            (pid, f"2034-01-01 {hour}:00:00"),
+        )
+    page = client.get(url)
+    first, middle, last = page.context["timeline"]
+    assert [first["kind"], middle["kind"], last["kind"]] == ["email", "handoff", "email"]
+    assert middle["url"] == f"/admin/studio/prospects/{prospect}/handoff"
+    assert "Ridge &lt;Agency&gt;" in page.text and "Private research" not in page.text
+    assert client.get(middle["url"]).status_code == 200
+    assert [e["kind"] for e in client.get(f"/admin/studio/clients/{cid}").context["timeline"]] == [
+        "email",
+        "email",
+    ]

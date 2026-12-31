@@ -773,6 +773,15 @@ head; those later checks are not claimed by this focused result. Existing provid
 mocks and dependency deprecation warnings remain. No deployment, sending, schema,
 payment or booking change is included.
 
+## Following a prospect into project activity
+
+In the project workspace, use **Latest activity → View all** to see the
+recorded stage changes and reviewed handoffs alongside the document history.
+**View handoff** opens the decision for that prospect. A stage change describes
+a move on the board. It does not establish that a document was sent, signed
+or paid. The feed uses existing records and studio time. Older jobs may have
+gaps from before stage changes were recorded.
+
 ## Outbound sales board: working from it
 
 `/admin/studio/prospects/board` places each prospect in a lane from recorded facts.

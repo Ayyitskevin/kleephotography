@@ -132,6 +132,16 @@ test('draft copy, manual contact and new opportunity return to the changed revie
   await expect(history.getByRole('link', { name: title, exact: true })).toHaveAttribute('href', projectURL);
   await expect(research).toHaveValue('Unsaved research for this lead');
   await scan(page, info, 'prospect-history-handoff');
+
+  // The project should show one reviewed source even after a lost-response retry.
+  await page.goto(projectURL);
+  await page.locator('.sr-wirecard').getByRole('link', { name: 'View all', exact: true }).press('Enter');
+  await expect(page.locator('#project-activity')).toBeInViewport();
+  const source = page.locator('.timeline-handoff');
+  await expect(source).toHaveCount(1);
+  await expect(source).toContainText('Prospect linked to this project');
+  await source.getByRole('link', { name: 'View handoff' }).click();
+  await expect(page.getByText(/Follow-up decision: Completed explicitly/)).toBeVisible();
 });
 
 test('existing client and project retain context through validation and stale review recovery', async ({ page, context }, info) => {
