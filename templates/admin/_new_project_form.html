@@ -1,0 +1,5 @@
+<form method="post" action="/admin/studio/clients/{{ c.id }}/projects/new" class="inline-form">
+  <input type="hidden" name="submission_id" value="{{ submission_id }}">
+  <label>Project title <input type="text" name="title" placeholder="Oak Street listing" required maxlength="240" autocomplete="off"></label>
+  <button type="submit" class="primary">Create project</button>
+</form>

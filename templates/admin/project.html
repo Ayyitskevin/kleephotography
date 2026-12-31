@@ -8,7 +8,9 @@
     <p class="pgtop-sub">{{ p.client_name }} · {{ p.status }}{% if p.shoot_date %} · Project date {{ p.shoot_date }}{% endif %}</p>
   </div>
   <div class="pgtop-actions">
-    {% if p.status not in ("archived","project_closed") %}
+    {% if p.status in ("archived","project_closed") %}
+    <a class="pgtop-new" href="/admin/studio/clients/{{ p.client_id }}/projects/new">New project for this client</a>
+    {% else %}
     <a class="pgtop-link" href="/admin/scheduling/projects/{{ p.id }}/schedule">Schedule shoot &rarr;</a>
     {% endif %}
     <a class="pgtop-link" href="/admin/studio/clients/{{ p.client_id }}">Client <span aria-hidden="true">&rarr;</span></a>
@@ -19,6 +21,14 @@
 {% block admin_body %}
 <main class="admin-main">
   {{ outreach_summary(outreach) }}
+  {% if request.query_params.get("setup") == "1" and p.status not in ("archived","project_closed") %}
+  <section class="panel">
+    <h2>Plan this project</h2>
+    <p>Choose when to share a scheduling link or enable a workflow.</p>
+    <a class="sr-btn" href="/admin/scheduling/projects/{{ p.id }}/schedule">Set up scheduling</a>
+    <a class="sr-btn sr-btn--ghost" href="/admin/workflows/{{ p.id }}">Preview workflow</a>
+  </section>
+  {% endif %}
 
     {% if prospect_sources %}
     <section class="panel" aria-labelledby="prospect-sources-heading">
