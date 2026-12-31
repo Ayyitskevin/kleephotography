@@ -796,12 +796,13 @@ body.sr.sr-admin .sr-job-grid dd, body.sr.sr-admin .sr-job-copy { margin: 0; whi
 .sr-toast--ok     { border-left-color: #4f8a5b; }
 .sr-toast--warn   { border-left-color: #b8862f; }
 .sr-toast--danger { border-left-color: #c25b52; }
-.sr-toast.is-out { opacity: 0; transition: opacity 0.2s; }
+/* Keep the text readable until behaviors.js removes the notice. */
+.sr-toast.is-out { transform: translateY(4px); transition: transform 0.2s; }
 @media (max-width: 700px) {
   .sr-toasts { right: 12px; bottom: 12px; left: 12px; max-width: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sr-toast.is-out { transition: none; }
+  .sr-toast.is-out { transform: none; transition: none; }
 }
 
 .sr .sr-toasts { position: fixed; right: 20px; bottom: 20px; z-index: var(--sr-z-toast);
@@ -813,15 +814,15 @@ body.sr.sr-admin .sr-job-grid dd, body.sr.sr-admin .sr-job-copy { margin: 0; whi
 .sr .sr-toast--ok     { border-left-color: var(--sr-ok); }
 .sr .sr-toast--warn   { border-left-color: var(--sr-warn); }
 .sr .sr-toast--danger { border-left-color: var(--sr-danger); }
-.sr .sr-toast.is-out { opacity: 0; transform: translateY(4px);
-  transition: opacity var(--sr-t-med), transform var(--sr-t-med); }
-@keyframes sr-toast-in { from { opacity: 0; transform: translateY(8px); } }
+.sr .sr-toast.is-out { transform: translateY(4px);
+  transition: transform var(--sr-t-med); }
+@keyframes sr-toast-in { from { transform: translateY(8px); } }
 @media (max-width: 700px) {
   .sr .sr-toasts { right: 12px; bottom: 12px; left: 12px; max-width: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sr .sr-toast { animation: none; }
-  .sr .sr-toast.is-out { transition: none; }
+  .sr .sr-toast.is-out { transform: none; transition: none; }
 }
 
 /* ── flow chrome ("the box office") — slim header/footer for client task ────
