@@ -176,6 +176,12 @@
       </details>
     </section>
   </div>
+  {% from "admin/_prospect_note_form.html" import note_form %}
+  {% set note_query = review_query or board_query|default('') %}
+  <details class="sr-followup-disclosure" id="prospect-note">
+    <summary>Add note</summary>
+    {{ note_form(prospect_id, note_query, note_operation_key) }}
+  </details>
   {% include "admin/_prospect_history.html" %}
 </section>
 {{ scripts() }}

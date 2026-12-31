@@ -1,0 +1,13 @@
+{% macro note_form(prospect_id, query, operation_key, body='', original=none, conflict=false) %}
+<form method="post" action="/admin/studio/prospects/{{ prospect_id }}/notes{% if original %}/{{ original.id }}/correct{% endif %}{{ query }}" class="sr-prospect-form sr-followup-form">
+  <input type="hidden" name="operation_key" value="{{ operation_key }}">
+  <label class="sr-field">
+    <span class="sr-label">{{ 'Correction' if original else 'Internal note' }}</span>
+    <textarea name="body" rows="3" required maxlength="4000" aria-describedby="note-help"{% if conflict %} readonly{% endif %}>{{ body }}</textarea>
+  </label>
+  <p id="note-help" class="sr-hint">Private to the studio. This records no outreach and leaves the next action unchanged. Corrections keep the original note.</p>
+  {% if not conflict %}
+  <div class="sr-prospect-actions"><button type="submit" class="sr-btn">{{ 'Save correction' if original else 'Save note' }}</button></div>
+  {% endif %}
+</form>
+{% endmacro %}

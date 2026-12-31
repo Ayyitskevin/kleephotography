@@ -1,6 +1,6 @@
 """Sales writes with explicit transaction ownership; no HTTP routes or providers.
 
-``change_followup``, ``schedule_followup``, ``log_board_contact`` and
+``add_note``, ``change_followup``, ``schedule_followup``, ``log_board_contact`` and
 ``move_prospect_on_board`` own their standalone transactions.
 ``apply_task_change`` joins its caller's existing transaction, keeping contact/handoff
 writes and audit atomic. Callers still own authentication, signed input verification
@@ -14,6 +14,48 @@ from . import rules
 def require_prospect(con, prospect_id):
     if not con.execute("SELECT 1 FROM prospects WHERE id=?", (prospect_id,)).fetchone():
         raise rules.ActivityError("Prospect not found.", 404)
+
+
+def add_note(
+    prospect_id: int, *, body: str, operation_key: str, correction_of_id: int | None = None
+) -> int:
+    """Append a private observation. No contact, qualification or task changes."""
+    rules.operation_key(operation_key)
+    body = rules.clean_text(body, "an internal note", 4000, required=True)
+    if correction_of_id is not None:
+        correction_of_id = rules.positive_id(str(correction_of_id), "note number")
+    identity = {"prospect_id": prospect_id, "correction_of_id": correction_of_id}
+    digest = rules.command_digest({**identity, "body": body})
+    with db.tx() as con:
+        require_prospect(con, prospect_id)
+        previous = con.execute(
+            "SELECT id, prospect_id, request_digest FROM prospect_notes WHERE operation_key=?",
+            (operation_key,),
+        ).fetchone()
+        if previous:
+            if previous["prospect_id"] != prospect_id or previous["request_digest"] != digest:
+                raise rules.ActivityError(
+                    "This form already saved a different note. Review note history before adding another.",
+                    409,
+                )
+            return previous["id"]
+        if (
+            correction_of_id is not None
+            and not con.execute(
+                "SELECT 1 FROM prospect_notes WHERE id=? AND prospect_id=?",
+                (correction_of_id, prospect_id),
+            ).fetchone()
+        ):
+            raise rules.ActivityError("Original note unavailable for this prospect.", 404)
+        note_id = con.execute(
+            """INSERT INTO prospect_notes(prospect_id, body, operation_key, request_digest, correction_of_id)
+               VALUES (?,?,?,?,?)""",
+            (prospect_id, body, operation_key, digest, correction_of_id),
+        ).lastrowid
+        audit.log(
+            con, "prospect_note", note_id, "correct" if correction_of_id else "add", diff=identity
+        )
+        return note_id
 
 
 def apply_task_change(

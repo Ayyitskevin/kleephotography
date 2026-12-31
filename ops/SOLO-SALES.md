@@ -885,3 +885,30 @@ response or a “Not a fit” qualification leaves saved drafts available to rev
 If preferences change while preparing a draft, review the notice and choose an
 available channel explicitly. A phone number alone does not establish permission
 to text. Preparing a draft never sends it or records a contact.
+
+## Internal notes and corrections
+
+Open **Add note** on the prospect record or in guided review. Record a private
+observation such as “Photograph the west elevation after lunch.” Saving opens
+**History → Notes** and keeps the current board or review context. The record
+shows the studio time when you saved it. Use **Correct note** to read the
+original and append a correction. Both entries keep their own number and time.
+You can add notes after handoff or during an outreach hold.
+
+Notes stay separate from the editable research summary. They do not count as
+outreach, change reply age, alter a draft or task, or publish to a client.
+Use **Record contact** separately when a conversation actually happened.
+Only save details suitable for a lasting studio record.
+
+Migration 094 adds the note table and its index. Existing research stays in
+place, with no guessed dates. A correction must point to an earlier note on
+the same prospect. The application offers no update or delete command. Each
+save commits the note and audit together. The audit contains identifiers,
+without another copy of the text. Retrying the same form with the same
+cleaned text returns the existing note. Reusing a saved form for different
+content returns a conflict.
+
+Review the migration before deployment. To roll back the application after
+an upgrade, retain the new table and its migration receipt. The previous
+application does not show notes. Restore the notes UI with a compatible
+release. Never drop the table to roll back the application.
