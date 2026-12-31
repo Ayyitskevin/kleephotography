@@ -8,7 +8,7 @@
 {% set n_video = assets | selectattr("kind", "equalto", "video") | list | length %}
 {% set status_label = 'Transfer' if is_drop else ('Live' if g.published else 'Draft') %}
 {% set status_cls = 'is-live' if (g.published or is_drop) else 'is-draft' %}
-{% set can_email = g.published and not is_drop %}
+{% set can_email = g.published and not is_drop and not compose.conflict %}
 {% block topbar %}
 <header class="admin-topbar pgtop gd-topbar">
   <div class="pgtop-lead">
@@ -34,9 +34,25 @@
 {% block admin_body %}
 <main class="admin-main gd-main">
 
-  {% if linked_project %}
+  {% if compose.conflict %}
+  <p role="alert">Gallery and project links disagree. Review the links before sending.</p>
+  {% elif compose.pid %}
   <p class="muted">Sending this gallery leaves the project stage unchanged.
-    <a href="/admin/studio/projects/{{ linked_project.id }}">View project</a>
+    <a href="/admin/studio/projects/{{ compose.pid }}">View project</a>
+  </p>
+  {% endif %}
+
+  {% if compose.latest and not compose.conflict %}
+  <p role="status">Last {{ compose.latest.kind }} email · {{ compose.latest.started_at|localtime }} ·
+    {% if compose.latest.outcome == 'accepted' %}Accepted by mail server
+    {% elif compose.latest.outcome == 'rejected' %}Rejected by mail server
+    {% else %}Outcome unknown. Check sent mail before sending again.{% endif %}
+  </p>
+  {% endif %}
+
+  {% if compose.action %}
+  <p class="muted">{% if compose.action.start %}Next shoot · {{ compose.action.start|localtime }} · {% endif %}
+    <a href="{{ compose.action.url }}">{{ compose.action.label }} &rarr;</a>
   </p>
   {% endif %}
 
@@ -425,7 +441,7 @@
         }
       } %}
       <label class="row" style="margin-bottom:0.6rem">Template
-        <select id="email-kind">
+        <select id="email-kind" name="email_kind" form="gallery-email">
           {% for k, v in kinds.items() %}
           <option value="{{ k }}" data-subject="{{ v.subject }}" data-body="{{ v.body }}">
             {{ v.label }}
@@ -444,14 +460,10 @@
           const form = sel.closest("details").querySelector("form");
           const subj = form.querySelector('input[name="subject"]');
           const body = form.querySelector('textarea[name="message"]');
-          const hid = document.createElement("input");
-          hid.type = "hidden"; hid.name = "email_kind"; hid.value = sel.value;
-          form.appendChild(hid);
           sel.addEventListener("change", () => {
             const o = sel.options[sel.selectedIndex];
             subj.value = o.dataset.subject;
             body.value = o.dataset.body;
-            hid.value = sel.value;
           });
         })();
       </script>

@@ -93,6 +93,7 @@
     </div>
 
     {% include "admin/_project_workspace.html" %}
+    {% include "admin/_gallery_history.html" %}
 
     {# ── The focused row (3h): delivery workbench · money · the wire ──────
        Screening Room IA — the kill switch restores the pre-redesign page,
@@ -458,6 +459,7 @@
             </label>
             <label>Gallery
               <select name="gallery_id">
+                {% if p.gallery_id in gallery_history.disputed %}<option value="{{ p.gallery_id }}" selected>Conflicting link · review before sharing</option>{% endif %}
                 <option value="">— none —</option>
                 {% for g in galleries %}
                 <option value="{{ g.id }}" {% if p.gallery_id == g.id %}selected{% endif %}>{{ g.title }}</option>

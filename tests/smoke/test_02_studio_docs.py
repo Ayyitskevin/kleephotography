@@ -1149,6 +1149,7 @@ def test_notion_sync(admin, monkeypatch):
 
 def test_gallery_delivery_email(admin, monkeypatch):
     from app import mailer
+    from tests.gallery_forms import gallery_form
 
     gid = db.run(
         "INSERT INTO galleries (slug, title, pin) VALUES (?,?,?)",
@@ -1193,7 +1194,11 @@ def test_gallery_delivery_email(admin, monkeypatch):
     monkeypatch.setattr(
         mailer, "send", lambda to, subject, body, reply_to="": sent.append((to, subject, body))
     )
-    r = admin.post(f"/admin/galleries/{gid}/email", data=data, follow_redirects=False)
+    r = admin.post(
+        f"/admin/galleries/{gid}/email",
+        data=gallery_form(admin, gid, **data),
+        follow_redirects=False,
+    )
     assert r.status_code == 303
     assert sent[0][0] == "owner@bistro.com" and "PIN 5678" in sent[0][2]
     row = db.one("SELECT * FROM emails_log WHERE doc_kind='other' AND doc_id=?", (gid,))
@@ -1204,7 +1209,12 @@ def test_gallery_delivery_email(admin, monkeypatch):
         raise OSError("smtp down")
 
     monkeypatch.setattr(mailer, "send", boom)
-    assert admin.post(f"/admin/galleries/{gid}/email", data=data).status_code == 502
+    assert (
+        admin.post(
+            f"/admin/galleries/{gid}/email", data=gallery_form(admin, gid, **data)
+        ).status_code
+        == 502
+    )
     assert (
         db.one("SELECT COUNT(*) AS n FROM emails_log WHERE doc_kind='other' AND doc_id=?", (gid,))[
             "n"
@@ -1488,6 +1498,7 @@ def test_hermes_reminder_net_is_gone(admin):
 
 def test_gallery_email_preserves_project_stage(admin, monkeypatch):
     from app import mailer
+    from tests.gallery_forms import gallery_form
 
     monkeypatch.setattr(mailer, "configured", lambda: True)
     monkeypatch.setattr(mailer, "send", lambda to, subject, body, reply_to="": None)
@@ -1506,7 +1517,7 @@ def test_gallery_email_preserves_project_stage(admin, monkeypatch):
     # kind=delivery (default) → status unchanged
     r = admin.post(
         f"/admin/galleries/{gid}/email",
-        data={**data, "email_kind": "delivery"},
+        data=gallery_form(admin, gid, **data, email_kind="delivery"),
         follow_redirects=False,
     )
     assert r.status_code == 303
@@ -1515,7 +1526,7 @@ def test_gallery_email_preserves_project_stage(admin, monkeypatch):
     # kind=proofing → status unchanged (proofing is a prompt, not a hand-off)
     admin.post(
         f"/admin/galleries/{gid}/email",
-        data={**data, "email_kind": "proofing"},
+        data=gallery_form(admin, gid, **data, email_kind="proofing"),
         follow_redirects=False,
     )
     assert db.one("SELECT status FROM projects WHERE id=?", (pid,))["status"] == "session_planning"
@@ -1531,7 +1542,7 @@ def test_gallery_email_preserves_project_stage(admin, monkeypatch):
         for _ in range(2):
             r = admin.post(
                 f"/admin/galleries/{gid}/email",
-                data={**data, "email_kind": "final"},
+                data=gallery_form(admin, gid, **data, email_kind="final"),
                 follow_redirects=False,
             )
             assert r.status_code == 303
@@ -1546,7 +1557,7 @@ def test_gallery_email_preserves_project_stage(admin, monkeypatch):
     )
     r = admin.post(
         f"/admin/galleries/{gid2}/email",
-        data={**data, "email_kind": "final"},
+        data=gallery_form(admin, gid2, **data, email_kind="final"),
         follow_redirects=False,
     )
     assert r.status_code == 303

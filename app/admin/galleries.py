@@ -13,6 +13,7 @@ from .. import (
     audit,
     config,
     db,
+    gallery_mail,
     jobs,
     mailer,
     platekit,
@@ -494,13 +495,7 @@ def gallery_detail(request: Request, gallery_id: int):
             "client": client,
             "base_url": config.BASE_URL,
             "portal_favs": portal_favs,
-            "linked_project": db.one(
-                """SELECT p.id FROM projects p JOIN galleries g ON g.project_id=p.id
-                   WHERE g.id=? AND (g.client_id IS NULL OR g.client_id=p.client_id)
-                   AND NOT EXISTS (SELECT 1 FROM projects other
-                                   WHERE other.gallery_id=g.id AND other.id<>p.id)""",
-                (gallery_id,),
-            ),
+            "compose": gallery_mail.composer(g),
             "argus_enabled": argus_analyze.is_enabled(),
             "argus_url": config.ARGUS_URL,
             "plutus_enabled": plutus_recommend.is_enabled(),
@@ -656,6 +651,8 @@ def email_gallery(
     subject: str = Form(...),
     message: str = Form(...),
     email_kind: str = Form("delivery"),
+    submission_id: str = Form(""),
+    reviewed: str = Form(""),
 ):
     g = get_gallery(gallery_id)
     if not g["published"]:
@@ -667,15 +664,8 @@ def email_gallery(
     to, subject = to.strip(), subject.strip()
     if not to or not subject:
         raise HTTPException(status_code=400, detail="to and subject required")
-    try:
-        mailer.send(to, subject, message)
-    except Exception:
-        log.exception("delivery email failed for gallery %s", gallery_id)
-        raise HTTPException(status_code=502, detail="SMTP send failed — check logs")
-    db.run(
-        """INSERT INTO emails_log (project_id, doc_kind, doc_id, to_email, subject)
-              VALUES (?,?,?,?,?)""",
-        (g["project_id"], "other", gallery_id, to, subject),
+    gallery_mail.send(
+        gallery_id, email_kind, to, subject, message, submission_id, reviewed == "yes"
     )
     log.info("delivery email sent for gallery %s (kind=%s)", gallery_id, email_kind)
     # One gallery may cover only part of a shoot. Stage changes belong in Studio.

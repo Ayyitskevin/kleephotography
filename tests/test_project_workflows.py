@@ -162,6 +162,7 @@ def test_workflows_require_admin_and_valid_settings(studio):
 @pytest.mark.parametrize("second_visit", [False, True])
 def test_final_gallery_preserves_visits_tasks_and_invitation(studio, monkeypatch, second_visit):
     from app import booking_links, mailer
+    from tests.gallery_forms import gallery_form
 
     s = studio
     db.run("UPDATE clients SET email='agent@example.org' WHERE id=?", (s.cid,))
@@ -191,7 +192,7 @@ def test_final_gallery_preserves_visits_tasks_and_invitation(studio, monkeypatch
     url = f"/admin/galleries/{gid}"
     data = dict(to="agent@example.org", subject="Daylight", message="Photos")
     for i, kind in enumerate(("proofing", "final", "final"), 1):
-        result = s.web.post(url + "/email", data=dict(data, email_kind=kind))
+        result = s.web.post(url + "/email", data=gallery_form(s.web, gid, **data, email_kind=kind))
         assert result.status_code == 303
         workflows.sweep()
         workflows.sweep()
