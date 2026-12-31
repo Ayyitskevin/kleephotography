@@ -144,7 +144,8 @@ def _queue_rows(filter, q, *, connection=None, today=None):
         with closing(db.connect()) if connection is None else nullcontext(connection) as con:
             if connection is None:
                 con.execute("BEGIN")
-            return queries.replies_for_review(con, q, today)
+            rows, _ = queries.reply_work(con, q, today)
+            return rows
     predicates = {
         "due": "t.id IS NOT NULL AND t.due_date <= ?",
         "upcoming": "t.id IS NOT NULL AND t.due_date > ?",

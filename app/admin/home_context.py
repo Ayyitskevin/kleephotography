@@ -4,7 +4,7 @@ import datetime as dt
 from contextlib import closing
 
 from .. import config, db, outreach
-from ..sales import replies
+from ..sales import queries, replies, rules
 from . import common, home_schedule, prospect_followups, studio
 
 # Active sales-funnel stages for the Home pipeline strip (archived is terminal,
@@ -485,19 +485,21 @@ def _ctx_next_steps(dismissed_today: set, today_iso: str, queue: list) -> list:
 
 
 def _ctx_prospect_work(today_iso: str) -> tuple[list[dict], dict]:
-    """Eligible due prospect work and separate held count from one snapshot.
-
-    Reuses prospect_followups._queue_rows so Home, Daily follow-ups and guided
-    review share one outreach-filtered projection and deterministic due-date,
-    prospect-ID order. Held prospects stay out of the due count and cards."""
+    """Keep both queue totals but show a prospect once, in commitment order."""
     with closing(db.connect()) as con:
         con.execute("BEGIN")
         due_rows = prospect_followups._queue_rows("due", "", connection=con, today=today_iso)
-        held_rows = prospect_followups._queue_rows("held", "", connection=con, today=today_iso)
-    return due_rows, {
+        reply_rows, held = queries.reply_work(con, "", today_iso)
+    due_ids = {row["id"] for row in due_rows}
+    reply_dates = {row["id"]: row["last_contact_on"] for row in reply_rows}
+    work = [{**row, "reply_on": reply_dates.get(row["id"])} for row in due_rows]
+    work.extend({**row, "review": "replies"} for row in reply_rows if row["id"] not in due_ids)
+    return work, {
+        "reply_total": len(reply_rows),
+        "reply_url": "/admin/studio/prospects/follow-ups?filter=replies",
         "due_total": len(due_rows),
         "overdue_total": sum(1 for r in due_rows if r["due_date"] < today_iso),
-        "held_total": len(held_rows),
+        "held_total": held,
         "due_url": "/admin/studio/prospects/follow-ups?filter=due",
         "held_url": "/admin/studio/prospects/follow-ups?filter=held",
     }
@@ -520,12 +522,12 @@ def _ctx_on_deck(
     dismissed_today: set,
     open_invoices: list,
     queue: list,
-    due_prospects: list,
+    prospect_rows: list,
     recent_galleries: list,
     today_iso: str,
 ) -> list:
     """ON DECK (Screening Room 3h): the ONE ranked queue — money → replies →
-    dated prospect commitments → shipping → booking — merged from the read-only
+    dated commitments → other prospect replies → shipping → booking — merged from the read-only
     strips. Cards that correspond to a next_steps nudge carry its key so the
     existing dismiss endpoint doubles as "clear for today"; prospect cards carry
     no dismiss key so deck navigation can never complete or snooze a task.
@@ -586,16 +588,29 @@ def _ctx_on_deck(
             key=q["key"],
             second=q["second"],
         )
-    for p in due_prospects[:8]:
-        overdue = p["due_date"] < today_iso
+    for p in prospect_rows[:8]:
+        review = p.get("review", "due")
+        if review == "replies":
+            channel = rules.CHANNELS[p["last_contact_channel"]]
+            badge, stock = "Reply to review", "pl"
+            meta = f"{channel} · received {p['last_contact_on']}"
+            if p["due_date"]:
+                meta += f" · next task {p['due_date']}"
+        else:
+            overdue = p["due_date"] < today_iso
+            badge = "Overdue" if overdue else "Due today"
+            stock = "amber" if overdue else "re"
+            meta = f"{p['title']} · due {p['due_date']}"
+            if p.get("reply_on"):
+                meta = f"Reply received {p['reply_on']} · {meta}"
         _deck(
             "prospect",
-            "amber" if overdue else "re",
+            stock,
             p["business"],
-            f"{p['title']} · due {p['due_date']}",
-            f"/admin/studio/prospects/review-work?review=due&prospect_id={p['id']}",
+            meta,
+            f"/admin/studio/prospects/review-work?review={review}&prospect_id={p['id']}",
             "Review",
-            badge="Overdue" if overdue else "Due today",
+            badge=badge,
             note=_prospect_restriction_note(p["outreach"]),
         )
     for g in recent_galleries:
@@ -710,7 +725,7 @@ def _home_context() -> dict:
     today_iso = today.isoformat()
     counts = _ctx_headline_counts(today_iso)
     queue = _ctx_reply_queue(today_iso)
-    due_prospects, prospect_work = _ctx_prospect_work(today_iso)
+    prospect_rows, prospect_work = _ctx_prospect_work(today_iso)
     invoices = _ctx_invoices(today_iso)
     recent_galleries = _ctx_recent_galleries()
     dismissed_today = _ctx_dismissed_today(today_iso)
@@ -739,7 +754,7 @@ def _home_context() -> dict:
             dismissed_today,
             invoices["open_invoices"],
             queue["queue"],
-            due_prospects,
+            prospect_rows,
             recent_galleries,
             today_iso,
         ),

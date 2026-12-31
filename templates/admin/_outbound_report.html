@@ -6,6 +6,7 @@
   <div class="sr-outbound-head">
     <h2 id="outbound-title">Outbound <span class="muted">· {{ range_label }}</span></h2>
     <span>Today · <a href="{{ prospect_work.due_url }}">{{ prospect_work.due_total }} due</a>
+      · <a href="{{ prospect_work.reply_url }}">{{ prospect_work.reply_total }} {{ 'reply' if prospect_work.reply_total == 1 else 'replies' }} to review</a>
       · <a href="{{ prospect_work.held_url }}">{{ prospect_work.held_total }} held</a></span>
   </div>
   <div class="sr-outbound-metrics">

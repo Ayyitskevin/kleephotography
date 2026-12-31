@@ -25,6 +25,12 @@ test('Review a reported reply from the board and record the answer manually', as
   }
   await logContact('in', 'reply_received');
   await expect(page.locator('#prospect-history summary')).toContainText('1 contact record');
+  await page.goto('/admin/home');
+  const repliesLink = page.locator('.sr-deck-prospects-replies');
+  await expect(repliesLink).toHaveAttribute('href', root + '/follow-ups?filter=replies');
+  await scan(page, info, 'home-with-replies');
+  await repliesLink.click();
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   const board = root + '/board?q=' + encodeURIComponent(name);
   await page.goto(board);
   await page.getByRole('link', { name: 'Replies to review (1)' }).click();
