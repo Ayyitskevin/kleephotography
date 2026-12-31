@@ -44,3 +44,26 @@ test('Manual reply starters preserve typing, undo only their insertion and stay 
   await expect(page.getByRole('button', { name: 'Portrait style' })).toBeVisible();
   expect(posts).toEqual([]);
 });
+
+test('Stale Inbox links offer the original conversation without opening a substitute', async ({ page }, info) => {
+  await page.goto('/admin/login');
+  await page.getByLabel('Password', { exact: true }).fill('test-pw');
+  await page.getByRole('button', { name: 'Take the deck' }).click();
+  await expect(page).toHaveURL(/\/admin\/home$/);
+  await page.goto('/admin/inbox?tab=archived&sel=999999&offset=100');
+  await expect(page.locator('.ib-recovery')).toContainText('no longer available');
+  await expect(page.locator('.ib-row')).toHaveCount(2);
+  await expect(page.locator('[data-inbox-editor], .ib-context, .ib-row.is-active')).toHaveCount(0);
+
+  await page.goto('/admin/inbox?tab=bookings&sel=901');
+  const recovery = page.getByRole('link', { name: 'Open in Archived' });
+  await expect(recovery).toBeVisible();
+  await expect(page.locator('[data-inbox-editor], .ib-context')).toHaveCount(0);
+  await scan(page, info, 'inbox-thread-recovery');
+  await recovery.press('Enter');
+  await expect(page).toHaveURL(/\/inbox\?tab=archived&sel=901$/);
+  await expect(page.locator('.ib-convo-name')).toContainText('Example Real Estate');
+  await expect(page.locator('.ib-context')).toContainText('example-901@fixture.example');
+  await page.goBack();
+  await expect(recovery).toBeVisible();
+});

@@ -28,14 +28,14 @@ router = APIRouter(prefix="/admin/inbox", dependencies=[Depends(security.require
 # dict lookup IS the gate — an unknown tab can't reach the query (falls to "all").
 _INBOX_FILTERS = {
     "review": replies.REVIEW,
-    "all": ("converted_at IS NULL AND dismissed_at IS NULL", "ORDER BY created_at DESC"),
+    "all": ("converted_at IS NULL AND dismissed_at IS NULL", "ORDER BY created_at DESC, id DESC"),
     "bookings": (
         "converted_at IS NULL AND dismissed_at IS NULL AND kind='booking'",
-        "ORDER BY created_at DESC",
+        "ORDER BY created_at DESC, id DESC",
     ),
     "archived": (
         "converted_at IS NOT NULL OR dismissed_at IS NOT NULL",
-        "ORDER BY COALESCE(dismissed_at, converted_at) DESC",
+        "ORDER BY COALESCE(dismissed_at, converted_at) DESC, id DESC",
     ),
 }
 
@@ -367,19 +367,14 @@ def _inbox_ctx(request: Request, tab: str, sel: int | None, offset: int = 0) -> 
 
     The window is a page of the tab, and the tab badge counts the whole tab: the
     pager is what keeps those two from diverging once a tab outgrows one page.
-    A POST fork carries no offset — it doesn't need one, because the thread it
-    re-renders is fetched by id below whichever page it lives on."""
+    An explicit selection belongs to exactly one conversation. If that thread
+    leaves the tab, show a recovery link rather than another client's editor."""
     if tab not in _INBOX_FILTERS:
         tab = "all"
     where, order = _INBOX_FILTERS[tab]
     offset = max(0, offset)
     page_size = 100
     today = studio._today().isoformat()
-    rows = db.all_(
-        replies.THREADS + f"SELECT * FROM threads WHERE {where} {order} LIMIT ? OFFSET ?",
-        (today, page_size, offset),
-    )
-
     # The same predicates drive the tabs and badges, including off-page threads.
     fields = ", ".join(
         f'COUNT(*) FILTER (WHERE {clause}) AS "{key}"'
@@ -387,20 +382,37 @@ def _inbox_ctx(request: Request, tab: str, sel: int | None, offset: int = 0) -> 
     )
     counts = dict(db.one(replies.THREADS + f"SELECT {fields} FROM threads", (today,)))
 
-    active = None
-    if rows:
-        chosen = next((r for r in rows if r["id"] == sel), None)
-        if chosen is None and sel is not None:
-            chosen = db.one(
-                replies.THREADS + f"SELECT * FROM threads WHERE id=? AND ({where})", (today, sel)
-            )
-            if chosen is not None:
-                rows = [chosen, *rows[: page_size - 1]]
-        if chosen is None and (sel is None or tab != "review"):
-            chosen = rows[0]
-        if chosen is not None:
-            active = _active_ctx(chosen)
+    # A saved link can point beyond the last page after replies or dismissals.
+    total = counts[tab]
+    if offset >= total:
+        offset = (max(0, total - 1) // page_size) * page_size
+    rows = db.all_(
+        replies.THREADS + f"SELECT * FROM threads WHERE {where} {order} LIMIT ? OFFSET ?",
+        (today, page_size, offset),
+    )
 
+    chosen = next((r for r in rows if r["id"] == sel), None)
+    pinned = False
+    recovery_tab = None
+    if sel is None:
+        chosen = rows[0] if rows else None
+    elif chosen is None and 0 < sel < 2**63:
+        selected = db.one(
+            replies.THREADS + f"SELECT *, ({where}) AS in_tab FROM threads WHERE id=?", (today, sel)
+        )
+        if selected is not None and selected["in_tab"]:
+            # Keep the 100-row bound. Advance only past rows actually displayed
+            # from this page, or a pinned thread would hide the 100th inquiry.
+            chosen = selected
+            pinned = True
+            rows = [chosen, *rows[: page_size - 1]]
+        elif selected is not None:
+            recovery_tab = (
+                "archived"
+                if selected["dismissed_at"] is not None or selected["converted_at"] is not None
+                else "all"
+            )
+    active = _active_ctx(chosen) if chosen is not None else None
     return {
         "tab": tab,
         "counts": counts,
@@ -408,6 +420,11 @@ def _inbox_ctx(request: Request, tab: str, sel: int | None, offset: int = 0) -> 
         "active": active,
         "offset": offset,
         "page_size": page_size,
+        "pinned": pinned,
+        "page_end": offset + len(rows) - int(pinned),
+        "stale": sel is not None and active is None,
+        "recovery_tab": recovery_tab,
+        "selected_id": sel,
         "mail_configured": mailer.configured(),
         "sms_configured": sms.configured(),
     }
@@ -420,14 +437,20 @@ def inbox(request: Request, tab: str = "all", sel: int | None = None, offset: in
     )
 
 
-def _inbox_frag(request: Request, tab: str, inquiry_id: int):
-    """HTMX fork of an inbox POST: the SAME context as the full GET, rendered as
-    the multi-root fragment — the convo pane swaps outerHTML onto #ib-convo
-    while the context pane and the active thread row ride out-of-band, so one
-    POST re-trues all three regions. A rendering fork, never a logic one."""
-    ctx = _inbox_ctx(request, tab, inquiry_id)
-    active_id = ctx["active"]["id"] if ctx["active"] else None
-    ctx["active_thread"] = next((t for t in ctx["threads"] if t["id"] == active_id), None)
+def _after_action(request: Request, tab: str, inquiry_id: int, offset: int):
+    """Keep the thread and its page in both full redirects and HTMX row swaps."""
+    if tab not in _INBOX_FILTERS:
+        tab = "all"
+    url = f"/admin/inbox?tab={tab}&sel={inquiry_id}"
+    if offset > 0:
+        url += f"&offset={offset}"
+    if request.headers.get("hx-request") != "true":
+        return redirect_local(url)
+    ctx = _inbox_ctx(request, tab, inquiry_id, offset)
+    if ctx["stale"]:
+        # A fragment without a new contact pane would leave stale actions visible.
+        return HTMLResponse(headers={"HX-Redirect": url})
+    ctx["active_thread"] = next(t for t in ctx["threads"] if t["active"])
     return templates.TemplateResponse(request, "admin/_inbox_frag.html", ctx)
 
 
@@ -439,6 +462,7 @@ def reply(
     channel: str = Form("email"),
     subject: str = Form(""),
     message: str = Form(...),
+    offset: int = Form(0),
 ):
     """Reply to an inquiry from inside Mise — manual send, logged as an outbound
     bubble. Email goes via Gmail SMTP (subject required, recorded in emails_log);
@@ -509,24 +533,17 @@ def reply(
         if request.headers.get("hx-request") == "true":
             return HTMLResponse(headers={"HX-Redirect": url})
         return redirect_local(url)
-    if request.headers.get("hx-request") == "true":
-        # HTMX fork: the writes above already landed; re-render the panes as
-        # the fragment instead of redirecting. The non-HX 303 below is
-        # unchanged for no-JS clients.
-        return _inbox_frag(request, tab, inquiry_id)
-    if tab not in _INBOX_FILTERS:
-        tab = "all"
-    return redirect_local(f"/admin/inbox?tab={tab}&sel={inquiry_id}")
+    return _after_action(request, tab, inquiry_id, offset)
 
 
 @router.post("/{inquiry_id}/retry-owner-email")
-def retry_owner_email(request: Request, inquiry_id: int, tab: str = Form("all")):
+def retry_owner_email(
+    request: Request, inquiry_id: int, tab: str = Form("all"), offset: int = Form(0)
+):
     """Re-queue idempotent owner notification. Safe under concurrency."""
     inq = db.get_or_404("SELECT * FROM inquiries WHERE id=?", (inquiry_id,))
     if inq["owner_email_delivered_at"] if "owner_email_delivered_at" in inq.keys() else None:
-        if request.headers.get("hx-request") == "true":
-            return _inbox_frag(request, tab, inquiry_id)
-        return redirect_local(f"/admin/inbox?tab={tab}&sel={inquiry_id}")
+        return _after_action(request, tab, inquiry_id, offset)
     # Clear failed/in_flight so the claim path can run again.
     db.run(
         """UPDATE inquiries SET owner_email_status='failed'
@@ -534,32 +551,24 @@ def retry_owner_email(request: Request, inquiry_id: int, tab: str = Form("all"))
         (inquiry_id,),
     )
     inquiry_notify.enqueue_owner_email(inquiry_id)
-    if request.headers.get("hx-request") == "true":
-        return _inbox_frag(request, tab, inquiry_id)
-    if tab not in _INBOX_FILTERS:
-        tab = "all"
-    return redirect_local(f"/admin/inbox?tab={tab}&sel={inquiry_id}")
+    return _after_action(request, tab, inquiry_id, offset)
 
 
 @router.post("/{inquiry_id}/notion-orphan/relink")
-def notion_orphan_relink(request: Request, inquiry_id: int, tab: str = Form("all")):
+def notion_orphan_relink(
+    request: Request, inquiry_id: int, tab: str = Form("all"), offset: int = Form(0)
+):
     db.get_or_404("SELECT id FROM inquiries WHERE id=?", (inquiry_id,))
     if not notion_sync.relink_notion_orphan(inquiry_id):
         raise HTTPException(status_code=400, detail="no open orphan to relink")
-    if request.headers.get("hx-request") == "true":
-        return _inbox_frag(request, tab, inquiry_id)
-    if tab not in _INBOX_FILTERS:
-        tab = "all"
-    return redirect_local(f"/admin/inbox?tab={tab}&sel={inquiry_id}")
+    return _after_action(request, tab, inquiry_id, offset)
 
 
 @router.post("/{inquiry_id}/notion-orphan/dismiss")
-def notion_orphan_dismiss(request: Request, inquiry_id: int, tab: str = Form("all")):
+def notion_orphan_dismiss(
+    request: Request, inquiry_id: int, tab: str = Form("all"), offset: int = Form(0)
+):
     db.get_or_404("SELECT id FROM inquiries WHERE id=?", (inquiry_id,))
     if not notion_sync.dismiss_notion_orphan(inquiry_id):
         raise HTTPException(status_code=400, detail="no open orphan to dismiss")
-    if request.headers.get("hx-request") == "true":
-        return _inbox_frag(request, tab, inquiry_id)
-    if tab not in _INBOX_FILTERS:
-        tab = "all"
-    return redirect_local(f"/admin/inbox?tab={tab}&sel={inquiry_id}")
+    return _after_action(request, tab, inquiry_id, offset)

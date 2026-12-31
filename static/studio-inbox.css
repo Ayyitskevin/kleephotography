@@ -12,3 +12,5 @@
   .admin-shell .ib-editor .ib-snippet { min-height: 44px; }
   .admin-shell .ib-editor .ib-reply-msg { font-size: 1rem; }
 }
+.admin-shell .ib-recovery { margin: 0; padding: .35rem 1.125rem .8rem; font-size: .9rem; }
+.admin-shell .ib-recovery a { display: block; padding: .5rem 0; text-decoration: underline; }

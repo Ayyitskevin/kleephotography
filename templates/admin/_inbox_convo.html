@@ -67,6 +67,7 @@
       <form method="post" action="/admin/inbox/{{ active.id }}/reply" class="ib-reply-form"
             hx-post="/admin/inbox/{{ active.id }}/reply" hx-target="#ib-convo" hx-swap="outerHTML">
         <input type="hidden" name="tab" value="{{ tab }}">
+        {% if offset %}<input type="hidden" name="offset" value="{{ offset }}">{% endif %}
         {% if email_ok and sms_ok %}
         <div class="ib-reply-chans">
           <label class="ib-reply-chan">

@@ -34,7 +34,10 @@ without an integration in between.
   your wording until you type again. The editor keeps text on the current page
   only. Send explicitly through a configured channel, or open **Draft a reply**
   and copy the text into your own app when no sending channel is available.
-  Manual copies do not count as sent messages.
+  Manual copies do not count as sent messages. An old thread link opens only
+  that conversation. If it left the current tab, use **Open in Archived** or
+  **Open in All** to find it. A selected conversation from another page takes
+  the first slot. The page range counts only the regular rows below it.
 - **Studio schedule** — Home lists each confirmed visit in studio time through
   the next seven days. A project date is labeled separately when it has no matching
   visit that day. Calendar uses the same dates in a month grid or a list on phones.

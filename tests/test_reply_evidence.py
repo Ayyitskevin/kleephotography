@@ -270,3 +270,86 @@ def test_manual_draft_needs_a_contact_and_never_changes_reply_state(admin, monke
     assert "Send reply" in sms_page.text and "data-inbox-editor" in sms_page.text
     assert not db.one("SELECT 1 FROM messages")
     assert sms_page.context["counts"]["review"] == 2
+
+
+@pytest.mark.parametrize("tab", ["all", "review", "bookings", "archived"])
+def test_explicit_stale_inbox_link_never_opens_another_client(admin, tab):
+    closed = "2030-03-02 13:00:00"
+    archived = tab == "archived"
+    other = _inquiry(kind="booking", dismissed_at=closed if archived else None)
+    target = _inquiry(kind="booking", dismissed_at=None if archived else closed)
+    page = admin.get(f"/admin/inbox?tab={tab}&sel={target}")
+    assert [t["id"] for t in page.context["threads"]] == [other]
+    assert page.context["active"] is None
+    assert "data-inbox-editor" not in page.text and 'id="ib-context"' not in page.text
+    destination = "all" if archived else "archived"
+    assert f'href="/admin/inbox?tab={destination}&amp;sel={target}"' in page.text
+    assert (
+        admin.get(f"/admin/inbox?tab={destination}&sel={target}").context["active"]["id"] == target
+    )
+    assert admin.get(f"/admin/inbox?tab={tab}").context["active"]["id"] == other
+
+
+def test_inbox_missing_thread_or_empty_tab_has_no_accidental_fallback(admin):
+    target = _inquiry()
+    for stale in (0, -1, 9999, 10**25):
+        page = admin.get(f"/admin/inbox?sel={stale}")
+        assert page.context["active"] is None and "no longer available" in page.text
+        assert "data-inbox-editor" not in page.text and "Open in " not in page.text
+    page = admin.get(f"/admin/inbox?tab=bookings&sel={target}")
+    assert f'href="/admin/inbox?tab=all&amp;sel={target}"' in page.text
+    assert page.context["counts"]["bookings"] == 0
+
+
+@pytest.mark.parametrize("tab", ["all", "review", "bookings", "archived"])
+def test_pinned_inquiry_does_not_strand_the_last_row_on_a_full_page(admin, tab):
+    stamp = "2030-04-05 12:00:00"
+    ids = [
+        _inquiry(
+            kind="booking", created_at=stamp, dismissed_at=stamp if tab == "archived" else None
+        )
+        for _ in range(102)
+    ]
+    ordered = ids if tab == "review" else ids[::-1]
+    url = f"/admin/inbox?tab={tab}"
+    page = admin.get(f"{url}&sel={ordered[-1]}")
+    assert [t["id"] for t in page.context["threads"]] == [ordered[-1], *ordered[:99]]
+    assert "Showing 1&ndash;99 of 102" in page.text
+    assert f'href="{url}&amp;offset=99"' in page.text
+    after = admin.get(f"{url}&offset=99")
+    assert [t["id"] for t in after.context["threads"]] == ordered[99:]
+    assert len({t["id"] for t in page.context["threads"] + after.context["threads"]}) == 102
+    assert f'href="{url}&amp;offset=0"' in after.text
+
+
+def test_shrinking_review_recovers_last_page_and_respects_stale_selection(admin):
+    ids = [_inquiry(created_at="2030-05-06") for _ in range(101)]
+    _message(ids[-1], "out", "Synthetic answer", "email")
+    for offset in (100, 100000, 10**25):
+        page = admin.get(f"/admin/inbox?tab=review&offset={offset}&sel={ids[-1]}")
+        assert page.context["offset"] == 0
+        assert len(page.context["threads"]) == 100 and page.context["active"] is None
+        assert f'href="/admin/inbox?tab=all&amp;sel={ids[-1]}"' in page.text
+    page = admin.get("/admin/inbox?tab=review&offset=99")
+    assert [t["id"] for t in page.context["threads"]] == [ids[-2]]
+    assert 'href="/admin/inbox?tab=review&amp;offset=0"' in page.text
+
+
+def test_page_two_stays_selected_after_an_already_delivered_receipt(admin, monkeypatch):
+    monkeypatch.setattr("app.admin.inbox.mailer.configured", lambda: True)
+    old = _inquiry(created_at="2020-01-01", owner_email_delivered_at="2020-01-02")
+    for _ in range(100):
+        _inquiry(created_at="2030-01-01")
+    url = f"/admin/inbox?tab=all&sel={old}&offset=100"
+    page = admin.get(url)
+    assert 'name="offset" value="100"' in page.text
+    action = f"/admin/inbox/{old}/retry-owner-email"
+    form = {"tab": "all", "offset": 100}
+    response = admin.post(action, data=form, headers={"HX-Request": "true"})
+    assert f'href="{url}" class="ib-row is-active"' in response.text
+    regular = admin.post(action, data=form, follow_redirects=False)
+    assert regular.headers["location"] == url
+    db.run("UPDATE inquiries SET dismissed_at='2035-01-01' WHERE id=?", (old,))
+    stale = admin.post(action, data=form, headers={"HX-Request": "true"})
+    assert stale.headers["HX-Redirect"] == url
+    assert not stale.text and not db.one("SELECT 1 FROM messages")
