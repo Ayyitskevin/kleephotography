@@ -234,3 +234,32 @@ def test_home_boundaries_follow_studio_midnights_across_dst(job, monkeypatch):
     assert page.context["confirmed_n"] == 4
     assert [r["days_out"] for r in page.context["horizon_shoots"]] == [0, 7]
     assert page.context["mini_cal"]["shoot_days"] == {12, 13, 20, 21, 27, 28}
+
+
+def test_listing_intake_hints_are_per_visit_and_never_imply_clearance(job):
+    client, url, cid, pid, et = job
+    _booking(cid, pid, et, "Daytime listing", "2099-06-01")
+    evening = _booking(None, pid, et, "  ", "2099-06-02")
+    db.run(
+        """UPDATE bookings SET onsite_contact='  ', parking_notes='', notes='Check the gate'
+           WHERE id=?""",
+        (evening,),
+    )
+    _booking(cid, pid, et, "", "2020-06-07")
+    page = client.get(url)
+    daytime, twilight = page.context["workspace"]["visits"]
+    assert not daytime["missing_intake"]
+    assert twilight["missing_intake"] == [
+        "property address",
+        "access or parking notes",
+        "on-site contact",
+    ]
+    assert page.text.count("Not recorded for this visit") == 1
+    assert "Check the gate" in page.text
+    assert "Access confirmed" not in page.text
+    assert not db.one("SELECT 1 FROM tasks")
+    assert not db.one("SELECT 1 FROM jobs")
+    db.run("UPDATE event_types SET slug='pl-portrait' WHERE id=?", (et,))
+    portrait = client.get(url)
+    assert "Not recorded for this visit" not in portrait.text
+    assert "Property address" not in portrait.text

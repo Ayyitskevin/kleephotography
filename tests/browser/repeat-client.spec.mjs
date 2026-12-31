@@ -27,3 +27,30 @@ test('Repeat client can review both shoots before starting a separate job', asyn
   await expect(page.locator('#separate-job')).toBeFocused();
   await expect(page.getByLabel('Project title')).toHaveValue('');
 });
+
+test('The later listing visit opens its own prep task', async ({ page }, info) => {
+  await page.goto('/admin/login');
+  await page.getByLabel('Password', { exact: true }).fill('test-pw');
+  await page.getByRole('button', { name: 'Take the deck' }).click();
+  await expect(page).toHaveURL(/\/admin\/home$/);
+  const project = info.project.name === 'desktop' ? 1 : 2;
+  await page.goto('/admin/studio/projects/' + project);
+  const workspace = page.locator('.sr-job');
+  await expect(workspace.getByRole('link', { name: /Open prep task/ })).toHaveCount(0);
+  await page.getByRole('link', { name: /Review workflow/ }).click();
+  await page.getByRole('button', { name: 'Enable workflow' }).click();
+  await expect(page.getByRole('button', { name: 'Pause workflow' })).toBeVisible();
+  await page.getByRole('link', { name: 'Project', exact: true }).click();
+  const first = workspace.getByRole('link', { name: /Review prep task/ });
+  await expect(first).toBeVisible();
+  const later = workspace.locator('details').filter({ hasText: '7:00 PM' });
+  await expect(later.locator('summary')).toContainText('Check listing details');
+  await later.locator('summary').press('Enter');
+  await expect(later).toContainText('property address, access or parking notes, on-site contact');
+  const task = later.getByRole('link', { name: /Open prep task/ });
+  const href = await task.getAttribute('href');
+  expect(href).toMatch(/^\/admin\/tasks#task-\d+$/);
+  expect(href).not.toBe(await first.getAttribute('href'));
+  await task.press('Enter');
+  await expect(page.locator(href.slice(href.indexOf('#')))).toContainText('Confirm property access');
+});
