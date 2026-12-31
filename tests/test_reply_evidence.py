@@ -198,3 +198,75 @@ def test_inbound_before_conversion_stays_archived_and_missing_channel_needs_revi
     assert [q["id"] for q in home["queue"]] == [missing]
     assert home["queue"][0]["action"] == "Review"
     assert "No email or phone" in home["queue"][0]["evidence"]
+
+
+@pytest.mark.parametrize(
+    "service,starter",
+    [
+        ("Real Estate", "Listing priorities"),
+        ("Portraits", "Portrait style"),
+        ("Food & Beverage", "Menu priorities"),
+        ("Brand Partner (monthly retainer)", "Content goals"),
+        ('<img alt="unknown">', "Project goals"),
+    ],
+)
+def test_starters_use_only_fixed_questions_and_never_promise_a_proposal(
+    admin, monkeypatch, service, starter
+):
+    from app import mailer
+
+    monkeypatch.setattr(mailer, "configured", lambda: True)
+    monkeypatch.setattr(mailer, "send", lambda *a: pytest.fail("unexpected send"))
+    iid = _inquiry(service=service, message="Confidential details", name="Private customer")
+    page = admin.get(f"/admin/inbox?tab=all&sel={iid}")
+    choices = dict(page.context["active"]["reply_starters"])
+    assert [*choices] == ["Thank them", starter, "Target date"]
+    for text in choices.values():
+        assert "Private customer" not in text and "Confidential" not in text and "img" not in text
+    assert 'type="button" class="ib-snippet"' in page.text
+    assert "within the hour" not in page.text and 'aria-label="Reply text"' in page.text
+    assert f'hx-post="/admin/inbox/{iid}/reply"' in page.text and "Send reply" in page.text
+    assert not db.one("SELECT 1 FROM messages")
+    assert not db.one("SELECT 1 FROM emails_log")
+    assert admin.get("/admin/inbox?tab=review").context["counts"]["review"] == 1
+
+
+def test_requested_date_followup_and_call_get_different_questions_without_echoing_values(admin):
+    iid = _inquiry(service="Real Estate", shoot_date="2037-04-10")
+    url = f"/admin/inbox?sel={iid}"
+    original = admin.get(url)
+    assert "Draft a reply" in original.text and "Send reply" not in original.text
+    options = dict(original.context["active"]["reply_starters"])
+    assert "Access" in options and "Target date" not in options
+    assert all("2037-04-10" not in text for text in options.values())
+    _message(iid, "out", "I have a question.")
+    after = admin.get(url)
+    assert "Thank them" not in dict(after.context["active"]["reply_starters"])
+    _message(iid, "in", "Here are the details.")
+    followup = admin.get(url)
+    assert list(dict(followup.context["active"]["reply_starters"])) == [
+        "Acknowledge",
+        "Access",
+        "Listing priorities",
+    ]
+    _message(iid, "in", "Missed call", "call")
+    assert "Call time" in dict(admin.get(url).context["active"]["reply_starters"])
+    assert db.one("SELECT COUNT(*) n FROM messages")["n"] == 3
+
+
+def test_manual_draft_needs_a_contact_and_never_changes_reply_state(admin, monkeypatch):
+    from app import sms
+
+    iid = _inquiry(email="", phone="2025550110", kind="sms")
+    missing = _inquiry(email="", phone="")
+    url = f"/admin/inbox?sel={iid}"
+    phone = admin.get(url)
+    assert "Texting is unavailable" in phone.text
+    assert "Draft a reply" in phone.text and "Send reply" not in phone.text
+    assert "data-inbox-editor" not in admin.get(f"/admin/inbox?sel={missing}").text
+    monkeypatch.setattr(sms, "configured", lambda: True)
+    sms_page = admin.get(url)
+    assert 'name="channel" value="sms"' in sms_page.text
+    assert "Send reply" in sms_page.text and "data-inbox-editor" in sms_page.text
+    assert not db.one("SELECT 1 FROM messages")
+    assert sms_page.context["counts"]["review"] == 2

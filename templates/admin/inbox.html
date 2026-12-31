@@ -7,6 +7,7 @@
    The three panes live in _inbox_row / _inbox_convo / _inbox_context partials so
    the HX POST forks (admin/_inbox_frag.html) re-render the exact same markup;
    snippet fill is delegated in /static/behaviors.js (data-snippet). #}
+{% block admin_head %}<link rel="stylesheet" href="/static/studio-inbox.css?v={{ static_rev }}">{% endblock %}
 {% block topbar %}{% endblock %}
 {% block admin_body %}
 {% set selected = active and request.query_params.get('sel') == active.id|string %}

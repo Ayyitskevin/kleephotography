@@ -341,6 +341,7 @@ def _active_ctx(inq) -> dict:
             inq, draft=bool(proposal and proposal["status"] == "draft")
         ),
         "reply_subject": _reply_subject(inq),
+        "reply_starters": replies.reply_starters(inq),
         # Composer defaults to whichever channel the lead arrived on, and only
         # offers a channel the contact can actually receive on.
         "default_channel": "sms"

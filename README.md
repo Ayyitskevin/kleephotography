@@ -29,6 +29,12 @@ without an integration in between.
   video scrubs properly, and AVIF/WebP served to browsers that ask for it.
 - **Content delivery portal** — a per-client hub with social crops, brand kits, and usage
   and licensing rights.
+- **Inbox** — choose an editable question based on the inquiry type and
+  requested date. Check the thread before using it. **Undo insertion** restores
+  your wording until you type again. The editor keeps text on the current page
+  only. Send explicitly through a configured channel, or open **Draft a reply**
+  and copy the text into your own app when no sending channel is available.
+  Manual copies do not count as sent messages.
 - **Studio schedule** — Home lists each confirmed visit in studio time through
   the next seven days. A project date is labeled separately when it has no matching
   visit that day. Calendar uses the same dates in a month grid or a list on phones.

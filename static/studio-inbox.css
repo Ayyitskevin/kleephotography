@@ -1,0 +1,14 @@
+.admin-shell .ib-editor { display: grid; gap: .6rem; min-width: 0; }
+.admin-shell .ib-editor .ib-snippet { min-height: 36px; }
+.admin-shell .ib-editor [hidden] { display: none; }
+.admin-shell .ib-editor textarea:focus-visible,
+.admin-shell .ib-editor button:focus-visible {
+  outline: 2px solid var(--sr-amber, currentColor);
+  outline-offset: 2px;
+}
+.admin-shell .ib-manual-draft summary { cursor: pointer; padding: .5rem 0; }
+.admin-shell .ib-manual-draft .ib-reply-note { margin: .45rem 0 .7rem; }
+@media (max-width: 820px) {
+  .admin-shell .ib-editor .ib-snippet { min-height: 44px; }
+  .admin-shell .ib-editor .ib-reply-msg { font-size: 1rem; }
+}
