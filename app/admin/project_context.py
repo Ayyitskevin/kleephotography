@@ -1,0 +1,72 @@
+"""Read-only preparation for the admin project page. Never infer links from contact details."""
+
+from .. import db
+
+
+def workspace(project, today: str, delivery) -> dict:
+    key = (project["id"], project["client_id"])
+    # A legacy booking can have a project link without a separate client
+    # stamp. Keep that explicit link but exclude conflicting client stamps.
+    bookings = db.all_(
+        """SELECT b.id, b.start_utc, b.end_utc, b.venue_address, b.dish_count,
+                  b.onsite_contact, b.parking_notes, b.style_refs, b.notes,
+                  e.name AS event_name, e.slug,
+                  b.end_utc <= datetime('now') AS past,
+                  b.start_utc <= datetime('now') AS started
+           FROM bookings b JOIN event_types e ON e.id=b.event_type_id
+           WHERE b.project_id=? AND (b.client_id IS NULL OR b.client_id=?)
+             AND b.status='confirmed'
+           ORDER BY b.start_utc, b.id""",
+        key,
+    )
+    visits = [row for row in bookings if not row["past"]]
+    previous = next((row for row in reversed(bookings) if row["past"]), None)
+
+    # A conversion can be undone. Only show threads that still belong to this job.
+    briefs = db.all_(
+        """SELECT i.id, i.message, i.service, i.shoot_date, i.created_at,
+                  m.direction, m.body, m.created_at AS last_at, m.channel
+           FROM inquiries i
+           LEFT JOIN messages m ON m.id=(
+               SELECT id FROM messages WHERE inquiry_id=i.id
+               ORDER BY created_at DESC, id DESC LIMIT 1
+           )
+           WHERE i.converted_project_id=? AND i.converted_client_id=?
+             AND i.converted_at IS NOT NULL
+           ORDER BY COALESCE(m.created_at,i.created_at) DESC, i.id DESC""",
+        key,
+    )
+    task = db.one(
+        """SELECT id, title, due_date, COUNT(*) OVER() AS total FROM tasks
+           WHERE project_id=? AND done=0 AND canceled_at IS NULL
+           ORDER BY NULLIF(due_date,'') IS NULL, due_date, id DESC LIMIT 1""",
+        (project["id"],),
+    )
+    due = task["due_date"] if task else None
+    task_url = f"/admin/tasks#task-{task['id']}" if task else "/admin/tasks"
+    # Suggestions only. A client request never turns into a confirmed session.
+    if task and due and due <= today:
+        label, url = "Review overdue task" if due < today else "Review today’s task", task_url
+    elif delivery and delivery["failed"]:
+        label, url = "Review failed files", f"/admin/galleries/{delivery['gallery']['id']}"
+    elif visits:
+        label, url = "Review shot list", "#project-shots"
+    elif task:
+        label, url = "Review next task", task_url
+    elif delivery:
+        label, url = "Review gallery", f"/admin/galleries/{delivery['gallery']['id']}"
+    elif briefs:
+        label, url = "Review inquiry", f"/admin/inbox?tab=archived&sel={briefs[0]['id']}"
+    elif previous:
+        label, url = "Open gallery library", "/admin/galleries"
+    else:
+        label, url = "Review schedule", "/admin/scheduling/bookings"
+    return {
+        "visits": visits,
+        "previous": previous,
+        "briefs": briefs,
+        "task": task,
+        "task_url": task_url,
+        "today": today,
+        "action": {"label": label, "url": url},
+    }

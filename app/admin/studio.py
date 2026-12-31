@@ -27,6 +27,7 @@ from ..render import templates
 from ..safe_path import path_within
 from . import common, studio_context
 from .lookups import PROJECT_STATUSES, get_client, get_project
+from .project_context import workspace
 from .studio_context import _studio_context
 
 # Re-exported for tests that import the helper from this module.
@@ -642,21 +643,14 @@ def _delivery_check(p) -> dict | None:
     }
 
 
-def _project_stock_chip(project_id: int) -> str:
-    """Film-stock billing for the project header, derived from the newest
-    booking's event-type slug prefix (re-/pl-/fb-). Empty when the project has
-    no booking — nothing is invented."""
-    bk = db.one(
-        """SELECT et.slug AS et_slug FROM bookings b
-           JOIN event_types et ON et.id = b.event_type_id
-           WHERE b.project_id=? AND b.status != 'cancelled'
-           ORDER BY b.id DESC LIMIT 1""",
-        (project_id,),
-    )
-    if not bk:
+def _project_stock_chip(job: dict) -> str:
+    """Use the same confirmed appointment as the workspace, or the last one."""
+    booking = job["visits"][0] if job["visits"] else job["previous"]
+    if not booking:
         return ""
-    slug = bk["et_slug"] or ""
-    key = "re" if slug.startswith("re-") else ("pl" if slug.startswith("pl-") else "fb")
+    key = booking["slug"].partition("-")[0]
+    if key not in specialties.SPECIALTIES:
+        return ""
     m = specialties.SPECIALTIES[key]
     return f"{m['stock']} — {m['screen_name']}"
 
@@ -717,6 +711,9 @@ def project_detail(request: Request, project_id: int):
            WHERE tr.project_id=? ORDER BY tr.created_at DESC""",
         (project_id,),
     )
+    today = _today().isoformat()
+    delivery = _delivery_check(p)
+    job = workspace(p, today, delivery)
     return templates.TemplateResponse(
         request,
         "admin/project.html",
@@ -736,9 +733,10 @@ def project_detail(request: Request, project_id: int):
             "statuses": PROJECT_STATUSES,
             "base_url": config.BASE_URL,
             "payments": payments,
-            "delivery": _delivery_check(p),
-            "stock_chip": _project_stock_chip(project_id),
-            "outreach": outreach.read_index(_today().isoformat())["clients"].get(p["client_id"]),
+            "delivery": delivery,
+            "workspace": job,
+            "stock_chip": _project_stock_chip(job),
+            "outreach": outreach.read_index(today)["clients"].get(p["client_id"]),
             "prospect_sources": db.all_(
                 "SELECT h.*,pr.business,t.id AS pending_task_id,t.title AS pending_title,t.due_date AS pending_due "
                 "FROM prospect_handoffs h JOIN prospects pr ON pr.id=h.prospect_id "

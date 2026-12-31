@@ -40,7 +40,7 @@
         <article class="tk-card{% if col.key == 'done' %} is-done{% endif %}">
         {% else %}
         <form method="post" action="/admin/tasks/{{ t.id }}/toggle"
-              class="tk-card{% if col.key == 'done' %} is-done{% endif %}">
+              id="task-{{ t.id }}" class="tk-card{% if col.key == 'done' %} is-done{% endif %}">
           <button type="submit" class="tk-check"
                   aria-label="{{ 'Reopen' if col.key == 'done' else 'Mark done' }}">{{ '✓' if col.key == 'done' }}</button>
         {% endif %}
