@@ -4,7 +4,12 @@ the .ics invite, the Odysseus inbox hook, and the dormant Notion writeback.
 Kept separate from the routes so the public/admin handlers stay thin and the
 'what happens when a booking is made' story lives in one place. Every outbound
 step is best-effort and logged — a mail or Notion hiccup must never lose the
-booking, which is already committed before any of this runs (fail loud, not lost)."""
+booking, which is already committed before any of this runs (fail loud, not lost).
+
+confirm() is the `booking_confirmation` job, staged in the transaction that
+confirms the booking. A crash part-way through runs it again from the top, so its
+database writes must not repeat; a second copy of an email is the accepted cost
+(ops/AT-LEAST-ONCE.md)."""
 
 import datetime as dt
 import logging
@@ -94,69 +99,79 @@ def _link_studio(booking_id: int, inquiry_id: int | None) -> None:
 
     Runs before the Notion Session sync so the session-create branch can stamp the
     new project's notion_page_id, unifying project <-> Session for the pipeline."""
-    b = db.one(
-        """SELECT b.*, e.name AS event_name, e.creates_notion_session
-                  FROM bookings b JOIN event_types e ON e.id=b.event_type_id
-                  WHERE b.id=?""",
-        (booking_id,),
-    )
-    if not b or b["client_id"]:  # idempotent on re-run
-        return
-
-    # A reschedule inherits the original booking's client/project — never a new lead.
-    if b["reschedule_of"]:
-        prev = db.one(
-            "SELECT client_id, project_id FROM bookings WHERE id=?", (b["reschedule_of"],)
-        )
-        if prev and prev["client_id"]:
-            db.run(
-                "UPDATE bookings SET client_id=?, project_id=? WHERE id=?",
-                (prev["client_id"], prev["project_id"], booking_id),
-            )
+    # One transaction: a crash between the project insert and the bookings update
+    # would otherwise leave a stray project behind and create a second on the re-run.
+    with db.tx() as con:
+        b = con.execute(
+            """SELECT b.*, e.name AS event_name, e.creates_notion_session
+                      FROM bookings b JOIN event_types e ON e.id=b.event_type_id
+                      WHERE b.id=?""",
+            (booking_id,),
+        ).fetchone()
+        if not b or b["status"] != "confirmed" or b["client_id"]:  # idempotent on re-run
             return
 
-    existing = db.one("SELECT id FROM clients WHERE email=?", (b["email"],))
-    cid = (
-        existing["id"]
-        if existing
-        else db.run(
-            "INSERT INTO clients (name, email, phone, notes) VALUES (?,?,?,?)",
-            (
-                b["name"],
-                b["email"],
-                b["phone"] or "",
-                f"Auto-created from a Mise booking {b['created_at'][:10]}.",
-            ),
+        # A reschedule inherits the original booking's client/project — never a new lead.
+        if b["reschedule_of"]:
+            prev = con.execute(
+                "SELECT client_id, project_id FROM bookings WHERE id=?", (b["reschedule_of"],)
+            ).fetchone()
+            if prev and prev["client_id"]:
+                con.execute(
+                    "UPDATE bookings SET client_id=?, project_id=? WHERE id=?",
+                    (prev["client_id"], prev["project_id"], booking_id),
+                )
+                return
+
+        existing = con.execute("SELECT id FROM clients WHERE email=?", (b["email"],)).fetchone()
+        cid = (
+            existing["id"]
+            if existing
+            else con.execute(
+                "INSERT INTO clients (name, email, phone, notes) VALUES (?,?,?,?)",
+                (
+                    b["name"],
+                    b["email"],
+                    b["phone"] or "",
+                    f"Auto-created from a Mise booking {b['created_at'][:10]}.",
+                ),
+            ).lastrowid
         )
-    )
+
+        pid = None
+        # Only real shoots (the same opt-in that spawns a Notion Session) get a project;
+        # discovery/consult calls stay client-only so Kevin promotes them by hand if needed.
+        if b["creates_notion_session"]:
+            title = f"{b['event_name']} — {b['start_utc'][:10]}"
+            pid = con.execute(
+                """INSERT INTO projects (client_id, title, shoot_date, notes)
+                            VALUES (?,?,?,?)""",
+                (cid, title, b["start_utc"][:10], notion_sync.intake_summary(b) or None),
+            ).lastrowid
+            # Fade the mirrored inquiry out of the studio 'to convert' list so Kevin's
+            # manual convert button can't double-create the same project.
+            if inquiry_id:
+                con.execute(
+                    """UPDATE inquiries SET converted_at=datetime('now'),
+                          converted_client_id=?, converted_project_id=? WHERE id=?""",
+                    (cid, pid, inquiry_id),
+                )
+
+        con.execute(
+            "UPDATE bookings SET client_id=?, project_id=? WHERE id=?", (cid, pid, booking_id)
+        )
     if not existing:
         log.info("booking %s created client %s", booking_id, cid)
-
-    pid = None
-    # Only real shoots (the same opt-in that spawns a Notion Session) get a project;
-    # discovery/consult calls stay client-only so Kevin promotes them by hand if needed.
-    if b["creates_notion_session"]:
-        title = f"{b['event_name']} — {b['start_utc'][:10]}"
-        pid = db.run(
-            """INSERT INTO projects (client_id, title, shoot_date, notes)
-                        VALUES (?,?,?,?)""",
-            (cid, title, b["start_utc"][:10], notion_sync.intake_summary(b) or None),
-        )
+    if pid:
         log.info("booking %s spawned project %s", booking_id, pid)
-        # Fade the mirrored inquiry out of the studio 'to convert' list so Kevin's
-        # manual convert button can't double-create the same project.
-        if inquiry_id:
-            db.run(
-                """UPDATE inquiries SET converted_at=datetime('now'),
-                      converted_client_id=?, converted_project_id=? WHERE id=?""",
-                (cid, pid, inquiry_id),
-            )
-
-    db.run("UPDATE bookings SET client_id=?, project_id=? WHERE id=?", (cid, pid, booking_id))
 
 
 def confirm(booking_id: int) -> None:
     """Email client + Kevin with the invite; mirror to Odysseus + Notion."""
+    # Recovery can run after a cancellation or replacement. Check before
+    # contacting any provider, then reload after the calendar adds its link.
+    if not db.one("SELECT 1 FROM bookings WHERE id=? AND status='confirmed'", (booking_id,)):
+        return
     # Google calendar mirror runs FIRST (best-effort, never raises): for
     # auto_meet event types it mints the Meet link the emails below carry.
     # Same calls as before, just reordered — a gcal hiccup costs nothing but
@@ -274,29 +289,40 @@ def confirm(booking_id: int) -> None:
     iid = b["inquiry_id"]
     if iid is None:
         try:
-            iid = db.run(
-                """INSERT INTO inquiries (name, email, business, message, kind,
-                                          shoot_date, service, emailed, referral_source)
-                   VALUES (?,?,?,?,?,?,?,?,?)""",
-                (
-                    b["name"],
-                    b["email"],
-                    None,
-                    f"Booked {b['event_name']} for {biz_when}.\n\n{b['notes']}",
-                    "booking",
-                    b["start_utc"][:10],
-                    b["event_name"],
-                    1 if mailer.configured() else 0,
-                    b["referral_source"],
-                ),
-            )
-            db.run("UPDATE bookings SET inquiry_id=? WHERE id=?", (iid, booking_id))
+            with db.tx() as con:
+                iid = con.execute(
+                    """INSERT INTO inquiries (name, email, business, message, kind,
+                                              shoot_date, service, emailed, referral_source)
+                       VALUES (?,?,?,?,?,?,?,?,?)""",
+                    (
+                        b["name"],
+                        b["email"],
+                        None,
+                        f"Booked {b['event_name']} for {biz_when}.\n\n{b['notes']}",
+                        "booking",
+                        b["start_utc"][:10],
+                        b["event_name"],
+                        1 if mailer.configured() else 0,
+                        b["referral_source"],
+                    ),
+                ).lastrowid
+                linked = con.execute(
+                    """UPDATE bookings SET inquiry_id=? WHERE id=?
+                       AND status='confirmed' AND inquiry_id IS NULL""",
+                    (iid, booking_id),
+                )
+                if linked.rowcount != 1:
+                    raise RuntimeError("booking changed while recording its inquiry")
         except Exception as e:
+            iid = None  # rolled back; do not hand _link_studio an id that no longer exists
             log.error("booking %s inquiry-row mirror failed: %s", booking_id, e)
 
     # Link the booking into the Studio CRM (client always; project for real shoots).
     try:
-        _link_studio(booking_id, iid)
+        # A rolled-back mirror cannot anchor a project. Let a replay create
+        # the inquiry and link both sides instead of leaving an orphan.
+        if iid is not None:
+            _link_studio(booking_id, iid)
     except Exception as e:
         log.error("booking %s studio link failed: %s", booking_id, e)
 

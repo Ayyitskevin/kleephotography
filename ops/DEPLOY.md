@@ -87,14 +87,15 @@ they differ, so the last line's `active` is the restart's own result.
 
 ### Post-deploy spot checks
 
-- `curl -fsS https://kleephotography.com/healthz` → `{"ok": true}`. For the
+- `curl -fsS https://kleephotography.com/healthz` → `{"ok":true}`. For the
   detail (disk, backup age, queue depth) add
   `-H "Authorization: Bearer $MISE_HEALTHZ_TOKEN"` — see
   [`MONITORING.md`](MONITORING.md).
 - Home, one specialty spoke, `/portfolio`, `/admin` → login
 - One gallery PIN page; browser console clear of CSP `Refused to execute…`
-- Rollback look only: `MISE_SCREENING_ROOM=false` in the settings file (`mise.env` in the container
-  install) + restart (no git revert)
+- For a production rollback, follow the container instructions above and check
+  the mobile layouts on `/` and `/real-estate`. Changing `MISE_SCREENING_ROOM`
+  alone can leave those pages too wide for a phone.
 
 Data rollback is the nightly backup chain: [`container/README.md`](container/README.md#backups), or
 [`BACKUP.md`](BACKUP.md) for the systemd install.
