@@ -86,6 +86,21 @@ def test_healthz_rejects_wrong_bearer(client, monkeypatch):
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize(
+    ("path", "token"),
+    [
+        ("/healthz", "HEALTHZ_TOKEN"),
+        ("/api/shots", "SHOTS_TOKEN"),
+        ("/api/galleries", "ARGUS_TOKEN"),
+    ],
+)
+def test_non_ascii_bearer_is_a_wrong_token_not_a_server_error(client, monkeypatch, path, token):
+    monkeypatch.setattr(config, token, "right")
+    r = client.get(path, headers={"Authorization": b"Bearer \xe9"})
+    assert r.status_code == 401
+
+
+@pytest.mark.integration
 def test_healthz_detail_disarmed_when_token_unset(client, monkeypatch):
     """Presenting a bearer at a host with no token reads as disarmed, not denied.
 
@@ -398,6 +413,21 @@ def test_csp_header(client):
         assert offsite in ([], ["https://plausible.io"]), (directive, offsite)
     # indexable marketing pages carry the policy too
     assert "content-security-policy" in client.get("/").headers
+
+
+@pytest.mark.integration
+def test_csp_lets_a_pay_button_reach_stripe_only_when_stripe_is_on(monkeypatch):
+    # Pay posts to this site, which answers with a redirect to Stripe. Chromium holds
+    # that redirect to form-action as well, so without the host the click did nothing.
+    from app.main import build_csp_policy
+
+    def form_action():
+        return next(d for d in build_csp_policy().split("; ") if d.startswith("form-action "))
+
+    monkeypatch.setattr(config, "STRIPE_SECRET_KEY", "")
+    assert form_action() == "form-action 'self'"
+    monkeypatch.setattr(config, "STRIPE_SECRET_KEY", "sk_test_x")  # pragma: allowlist secret
+    assert form_action() == "form-action 'self' https://checkout.stripe.com"
 
 
 @pytest.mark.integration

@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "playwright test",
+    "test:demo": "playwright test -c demo.config.mjs",
     "list": "playwright test --list"
   },
   "devDependencies": {

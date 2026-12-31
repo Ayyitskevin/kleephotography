@@ -160,7 +160,7 @@ def test_portfolio_screening_room_sizes_match_multicol_contract():
     wrap = css_block(screening_css, ".sr .sr-wrap {")
     for rule in ("width: 100%", "max-width: 1440px", "padding: 0 48px"):
         assert rule in wrap
-    mobile_rule = ".sr .sr-wrap { padding: 0 16px; }"
+    mobile_rule = ".sr .sr-wrap { padding-inline: 16px; }"
     mobile_rule_at = screening_css.index(mobile_rule)
     mobile_at = screening_css.rfind("@media (max-width: 700px)", 0, mobile_rule_at)
     assert mobile_rule in css_block(screening_css[mobile_at:], "@media (max-width: 700px)")

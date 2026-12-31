@@ -4,6 +4,7 @@ import datetime as dt
 import logging
 import re
 import shutil
+from typing import Annotated
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -147,11 +148,25 @@ def inquiry_undismiss(inquiry_id: int, return_to: str = Form("")):
     return _redirect(return_to, "/admin/studio")
 
 
-def _convert_inquiry(inquiry_id: int, return_to: str, *, quote: bool):
+def _convert_inquiry(
+    request, inquiry_id: int, return_to: str, choice: str, review_key: str, *, quote: bool
+):
     try:
-        result = inquiries.convert_inquiry(inquiry_id, quote=quote)
+        result = inquiries.convert_inquiry(
+            inquiry_id, quote=quote, choice=choice, review_key=review_key
+        )
     except rules.ActivityError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    if isinstance(result, inquiries.ClientReview):
+        return templates.TemplateResponse(
+            request,
+            "admin/inquiry_client_review.html",
+            {
+                **result._asdict(),
+                "action": "quote" if quote else "client",
+                "return_to": return_to,
+            },
+        )
     if result.proposal_id:
         return _redirect(return_to, f"/admin/studio/proposals/{result.proposal_id}")
     if result.project_id:
@@ -160,14 +175,26 @@ def _convert_inquiry(inquiry_id: int, return_to: str, *, quote: bool):
 
 
 @router.post("/inquiries/{inquiry_id}/client")
-def inquiry_to_client(inquiry_id: int, return_to: str = Form("")):
-    return _convert_inquiry(inquiry_id, return_to, quote=False)
+def inquiry_to_client(
+    inquiry_id: int,
+    request: Request,
+    return_to: Annotated[str, Form()] = "",
+    client_choice: Annotated[str, Form()] = "",
+    review_key: Annotated[str, Form()] = "",
+):
+    return _convert_inquiry(request, inquiry_id, return_to, client_choice, review_key, quote=False)
 
 
 @router.post("/inquiries/{inquiry_id}/quote")
-def inquiry_to_quote(inquiry_id: int, return_to: str = Form("")):
+def inquiry_to_quote(
+    inquiry_id: int,
+    request: Request,
+    return_to: Annotated[str, Form()] = "",
+    client_choice: Annotated[str, Form()] = "",
+    review_key: Annotated[str, Form()] = "",
+):
     """Open a draft seeded with the brief; line items and pricing stay manual."""
-    return _convert_inquiry(inquiry_id, return_to, quote=True)
+    return _convert_inquiry(request, inquiry_id, return_to, client_choice, review_key, quote=True)
 
 
 @router.get("/clients/{client_id}", response_class=HTMLResponse)

@@ -4,15 +4,15 @@
    its real OAuth connect flow. "How the studio runs" lists the genuine
    operational settings. Nothing here writes — .env is the source of truth. #}
 {% block topbar %}
-<div class="pgtop">
+<header class="pgtop">
   <div class="pgtop-lead">
     <h1>Settings</h1>
     <p class="pgtop-sub">Integrations, automations, and how the studio runs</p>
   </div>
-</div>
+</header>
 {% endblock %}
 {% block admin_body %}
-<div class="set-wrap">
+<main class="set-wrap">
 
   <section class="set-section">
     <h2 class="set-h2">Integrations</h2>
@@ -72,5 +72,5 @@
     delivered. These are provisioned in <code>.env</code> on the server; this page reads
     their state, it never stores a key.</p>
 
-</div>
+</main>
 {% endblock %}

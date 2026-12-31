@@ -145,9 +145,14 @@ def test_quote_retry_returns_only_the_recorded_draft_and_undo_keeps_edits(admin,
         assert undone[table] == edited[table]
     assert admin.post(f"{url}/unconvert").status_code == 303
     assert state() == undone
-    new = admin.post(f"{url}/quote")
+    review = admin.post(f"{url}/quote")
+    decision = {
+        "client_choice": str(edited["clients"][0]["id"]),
+        "review_key": review.context["review_key"],
+    }
+    new = admin.post(f"{url}/quote", data=decision)
     assert new.headers["location"] != first.headers["location"]
-    assert admin.post(f"{url}/quote").headers["location"] == new.headers["location"]
+    assert admin.post(f"{url}/quote", data=decision).headers["location"] == new.headers["location"]
     assert dispatched == [{"inquiry_id": iid}] * 3
 
 
@@ -182,10 +187,13 @@ def test_existing_client_and_safe_return_on_contact_retry(admin, dispatched):
     cid = db.run("INSERT INTO clients (name,email) VALUES ('Original','chef@fixture.example')")
     url = f"{ROOT}/{iid}/client"
     back = f"/admin/inbox?sel={iid}"
-    assert admin.post(url, data={"return_to": back}).headers["location"] == back
+    review = admin.post(url, data={"return_to": back})
+    assert review.status_code == 200 and "Original" in review.text
+    decision = {"client_choice": str(cid), "review_key": review.context["review_key"]}
+    assert admin.post(url, data={**decision, "return_to": back}).headers["location"] == back
     db.run("UPDATE clients SET email='edited@fixture.example' WHERE id=?", (cid,))
     before = state()
-    retry = admin.post(url, data={"return_to": "https://fixture.example"})
+    retry = admin.post(url, data={**decision, "return_to": "https://fixture.example"})
     assert retry.headers["location"] == f"/admin/studio/clients/{cid}"
     assert before["clients"][0]["name"] == "Original" and not before["projects"]
     assert admin.post(f"{ROOT}/{iid}/quote").status_code == 409
@@ -208,7 +216,7 @@ def test_only_active_inquiries_can_convert(admin, action):
 def test_staging_failure_rolls_back_every_write(dispatched, monkeypatch, route):
     iid = inquiry(booking=True)
     if route is studio.inquiry_unconvert:
-        studio.inquiry_to_quote(iid, "")
+        studio.inquiry_to_quote(iid, request=None)
         dispatched.clear()
     before = state()
     stage = jobs.stage
@@ -219,5 +227,70 @@ def test_staging_failure_rolls_back_every_write(dispatched, monkeypatch, route):
 
     monkeypatch.setattr(jobs, "stage", fail_after_insert)
     with pytest.raises(RuntimeError, match="Synthetic stage failure"):
-        route(iid, "")
+        if route is studio.inquiry_unconvert:
+            route(iid, "")
+        else:
+            route(iid, request=None)
     assert state() == before and not dispatched
+
+
+def _phone_lead(phone, email=""):
+    return db.run(
+        """INSERT INTO inquiries (name,email,phone,kind,message)
+           VALUES ('Caller',?,?,'sms','New listing')""",
+        (email, phone),
+    )
+
+
+def test_blank_emails_never_identify_a_client(admin):
+    db.run("INSERT INTO clients(name,email) VALUES ('Unrelated','')")
+    for action, phone, email in (("client", "2025550110", ""), ("quote", "2025550111", "   ")):
+        iid = _phone_lead(phone, email)
+        assert admin.post(f"{ROOT}/{iid}/{action}").status_code == 303
+        client = db.one(
+            "SELECT c.* FROM clients c JOIN inquiries i ON i.converted_client_id=c.id WHERE i.id=?",
+            (iid,),
+        )
+        assert client["phone"] == phone and client["email"] is None
+    assert len(state()["clients"]) == 3
+
+
+def test_phone_and_email_candidates_need_one_explicit_choice(admin, dispatched):
+    phone_id = db.run("INSERT INTO clients(name,phone) VALUES ('Agent A','+1 (202) 555-0110')")
+    db.run("INSERT INTO clients(name,email) VALUES ('Agent B','TEAM@fixture.example')")
+    iid = _phone_lead("2025550110", "team@fixture.example")
+    url = f"{ROOT}/{iid}/quote"
+    before = state()
+    review = admin.post(url)
+    assert review.status_code == 200
+    assert "Agent A" in review.text and "Agent B" in review.text
+    assert "same phone" in review.text and "same email" in review.text
+    assert before == state() and not dispatched
+    data = {"client_choice": str(phone_id), "review_key": review.context["review_key"]}
+    assert admin.post(url, data={**data, "client_choice": "123456"}).status_code == 409
+    assert admin.post(f"{ROOT}/{iid}/client", data=data).status_code == 409
+    assert before == state()
+    result = admin.post(url, data=data)
+    assert result.status_code == 303
+    assert db.one("SELECT converted_client_id FROM inquiries WHERE id=?", (iid,))[0] == phone_id
+    assert admin.post(url, data=data).headers["location"] == result.headers["location"]
+    assert admin.post(url, data={**data, "client_choice": "new"}).status_code == 409
+    assert dispatched == [{"inquiry_id": iid}] and state()["clients"] == before["clients"]
+
+
+def test_shared_inbox_different_person_can_create_separately_and_stale_review_fails(admin):
+    db.run("INSERT INTO clients(name,email) VALUES ('Agent A','chef@fixture.example')")
+    iid = inquiry()
+    url = f"{ROOT}/{iid}/client"
+    page = admin.post(url)
+    assert page.status_code == 200 and "Create a separate client" in page.text
+    data = {"client_choice": "new", "review_key": page.context["review_key"]}
+    db.run("UPDATE clients SET name='New contact'")
+    before = state()
+    assert admin.post(url, data=data).status_code == 409
+    assert state() == before
+    data["review_key"] = admin.post(url).context["review_key"]
+    assert admin.post(url, data=data).status_code == 303
+    assert len(state()["clients"]) == 2
+    assert admin.post(url, data=data).status_code == 303
+    assert len(state()["clients"]) == 2

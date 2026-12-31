@@ -20,7 +20,31 @@ def _inquiry(con, inquiry_id):
     return row
 
 
-def _recorded_conversion(con, inq, quote):
+class ClientReview(NamedTuple):
+    inquiry: dict
+    matches: list[dict]
+    review_key: str
+
+
+def _client_matches(con, inq):
+    """Shared email accounts and recycled numbers are suggestions only."""
+    email = rules.text_key(inq["email"])
+    phone = rules.phone_key(inq["phone"])
+    if not email and not phone:
+        return []
+    matches = []
+    for row in con.execute("SELECT id,name,company,email,phone FROM clients ORDER BY id"):
+        reasons = []
+        if email and rules.text_key(row["email"]) == email:
+            reasons.append("same email")
+        if phone and rules.phone_key(row["phone"]) == phone:
+            reasons.append("same phone")
+        if reasons:
+            matches.append({**dict(row), "reason": ", ".join(reasons)})
+    return matches
+
+
+def _recorded_conversion(con, inq, quote, choice, review_key):
     # The inquiry stores no proposal ID. Only the latest conversion receipt can
     # identify it; an older conversion (before undo) or a later quote cannot.
     row = con.execute(
@@ -45,6 +69,8 @@ def _recorded_conversion(con, inq, quote):
         or result.client_id != cid
         or result.project_id != pid
         or quote != (result.proposal_id is not None)
+        or receipt.get("choice", "") != choice
+        or receipt.get("review_key", "") != review_key
     ):
         raise conflict
     if quote:
@@ -61,25 +87,48 @@ def _recorded_conversion(con, inq, quote):
     return result
 
 
-def convert_inquiry(inquiry_id: int, *, quote: bool) -> Conversion:
+def convert_inquiry(
+    inquiry_id: int, *, quote: bool, choice: str = "", review_key: str = ""
+) -> Conversion | ClientReview:
     """Claim an active lead once. db.tx takes the writer lock before this read."""
     with db.tx() as con:
         inq = _inquiry(con, inquiry_id)
         if inq["dismissed_at"] is not None:
             raise rules.ActivityError("Restore this inquiry before converting it.", 409)
         if inq["converted_at"] is not None:
-            return _recorded_conversion(con, inq, quote)
+            return _recorded_conversion(con, inq, quote, choice, review_key)
 
-        existing = con.execute("SELECT id FROM clients WHERE email=?", (inq["email"],)).fetchone()
-        if existing:
-            cid = existing["id"]
+        matches = _client_matches(con, inq)
+        if matches or choice or review_key:
+            # Compare the displayed records again under the writer lock. Only a
+            # current candidate or an explicit new client is a valid decision.
+            snapshot = {
+                k: inq[k] for k in ("id", "name", "business", "email", "phone", "created_at")
+            }
+            current = rules.command_digest(
+                {"inquiry": snapshot, "quote": quote, "matches": matches}
+            )
+            if not choice and not review_key:
+                return ClientReview(snapshot, matches, current)
+            if (
+                not matches
+                or review_key != current
+                or choice not in {"new", *(str(row["id"]) for row in matches)}
+            ):
+                raise rules.ActivityError(
+                    "Client details changed. Return to the inquiry and review again.", 409
+                )
+
+        if choice and choice != "new":
+            cid = int(choice)
         else:
             cid = con.execute(
-                "INSERT INTO clients (name, company, email, notes) VALUES (?,?,?,?)",
+                "INSERT INTO clients (name, company, email, phone, notes) VALUES (?,?,?,?,?)",
                 (
                     inq["name"],
                     inq["business"],
-                    inq["email"],
+                    (inq["email"] or "").strip() or None,
+                    (inq["phone"] or "").strip() or None,
                     f"From inquiry {inq['created_at'][:10]}:\n{inq['message']}",
                 ),
             ).lastrowid
@@ -117,7 +166,8 @@ def convert_inquiry(inquiry_id: int, *, quote: bool) -> Conversion:
             "inquiry",
             inquiry_id,
             "convert",
-            diff=result._asdict() | {"slug_digest": slug_digest},
+            diff=result._asdict()
+            | {"slug_digest": slug_digest, "choice": choice, "review_key": review_key},
         )
         job_id = jobs.stage(con, "notion_sync_inquiry", {"inquiry_id": inquiry_id})
     jobs.dispatch([job_id])

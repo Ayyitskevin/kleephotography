@@ -84,15 +84,15 @@
   </nav>
 </details>
 
-<div id="main" tabindex="-1">
+<main id="main" tabindex="-1">
 {% block site_content %}{% endblock %}
-</div>
+</main>
 
 {# Sticky mobile CTA — the one persistent money path (<=700px, CSS-gated).
    Pure markup + mise.css; no script, so CSP is untouched. Spokes and /book
    override sticky_cta so the bar matches the page's primary action. #}
 {% block sticky_cta %}
-<div class="sticky-cta">
+<div class="sticky-cta" role="region" aria-label="Booking">
   <span class="sticky-cta-msg">Ready when you are.</span>
   <a class="sr-btn btn-gold" href="/book">Book a shoot &rarr;</a>
 </div>
@@ -120,7 +120,7 @@
     {% if contact_email %}<a href="mailto:{{ contact_email }}">Email</a>{% endif %}
   </div>
   <div class="sr-footbase">
-    <span>&copy; 2026 {{ site_name }} · Kleephotography.com</span>
+    <span>&copy; {{ copyright_year() }} {{ site_name }} · Kleephotography.com</span>
     <span>The space, the face, the plate: shot to sell.</span>
   </div>
 </footer>

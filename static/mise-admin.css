@@ -885,7 +885,7 @@
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }.admin-shell .tpl-card { border: 1px solid var(--line, #e7e0d4);
   border-radius: 10px; padding: 16px 18px;
   background: var(--card-bg, rgba(255, 255, 255, 0.5));
-  display: flex; flex-direction: column; }.admin-shell .tpl-card h4 { margin: 0 0 8px; font-size: 1rem; }.admin-shell .tpl-inside { margin: 0 0 10px; padding-left: 18px;
+  display: flex; flex-direction: column; }.admin-shell .tpl-card h3, .admin-shell .tpl-card h4 { margin: 0 0 8px; font-size: 1rem; }.admin-shell .tpl-inside { margin: 0 0 10px; padding-left: 18px;
   font-size: 0.84rem; line-height: 1.45; }.admin-shell .tpl-inside li { margin: 2px 0; }.admin-shell .tpl-price { font-weight: 600; margin: 0 0 12px; }.admin-shell .tpl-use { margin-top: auto; }.admin-shell .tpl-use summary { cursor: pointer; font-size: 0.9rem; font-weight: 600; }.admin-shell .tpl-use-form { margin-top: 10px; display: flex;
   flex-direction: column; gap: 8px; }.admin-shell .tpl-use-form select { width: 100%; }.admin-shell .tpl-card-blank { background: transparent; border-style: dashed; }.admin-shell .tpl-foot { margin-top: 28px; padding-top: 16px;
   border-top: 1px dashed var(--line, #e7e0d4); font-size: 0.86rem; }/* ============================================================================

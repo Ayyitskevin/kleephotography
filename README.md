@@ -154,9 +154,20 @@ uvicorn app.main:app --reload --port 8400
 
 Migrations run automatically on startup. Secrets and integration keys are documented in
 [`.env.example`](.env.example); integrations stay dormant until their keys are set. CI and
-CI and local installs use **pip + the committed hash locks** (`requirements.lock`
+local installs use **pip + the committed hash locks** (`requirements.lock`
 for runtime, `requirements-dev.lock` for tests and tooling). Regenerate them from
 the short exact-pinned input files when dependencies change; do not commit `uv.lock`.
+
+To see the studio with something in it, run the demo instead:
+
+```sh
+python scripts/demo.py           # http://127.0.0.1:8410 · admin password "demo"
+python scripts/demo.py --check   # render every seeded page once and exit
+```
+
+It ignores `.env` and every `MISE_*` variable, fills a temporary database with
+synthetic clients, galleries and invoices, and deletes it on exit. No integration
+is armed, so it cannot email, charge or sync anything.
 
 ### Feature flags (kill switches)
 

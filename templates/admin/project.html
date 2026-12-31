@@ -65,7 +65,7 @@
     </header>
 
     {# ── Journey timeline — where this project stands, with real dates ── #}
-    <div class="room-journey" aria-label="Project journey">
+    <div class="room-journey" role="region" aria-label="Project journey" tabindex="0">
       {% set subs = {
         0: (p.created_at[:10] if p.created_at else ""),
         1: "",
@@ -139,7 +139,7 @@
           <div class="panel-head">
             <h2>Proposals</h2>
             <form method="post" action="/admin/studio/projects/{{ p.id }}/proposals" class="inline-form">
-              <select name="preset">
+              <select name="preset" aria-label="Proposal preset">
                 <option value="blank">Blank</option>
                 <optgroup label="Real Estate">
                   <option value="realestate_essentials">Essentials — $250 · 25 MLS stills</option>
@@ -193,7 +193,7 @@
           <div class="panel-head">
             <h2>Contracts</h2>
             <form method="post" action="/admin/studio/projects/{{ p.id }}/contracts" class="inline-form">
-              <select name="template_key">
+              <select name="template_key" aria-label="Contract template">
                 <option value="standard">Standard photography agreement</option>
                 <optgroup label="Drafts — attorney review required">
                   <option value="photography_services">Photography Services Agreement</option>
@@ -309,16 +309,16 @@
             <h2>Shot list <span class="muted">{{ shots|length }} shot{{ "s" if shots|length != 1 }}</span></h2>
             <form method="post" action="/admin/studio/projects/{{ p.id }}/shots" class="inline-form">
               <input type="text" name="title" placeholder="Shot (e.g. Plated hero, three-quarter)" required>
-              <select name="category">
+              <select name="category" aria-label="Category">
                 <option value="">— category —</option>
                 {% for c in shot_categories %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
               </select>
-              <select name="priority">
+              <select name="priority" aria-label="Priority">
                 {% for pr in shot_priorities %}
                 <option value="{{ pr }}" {% if pr == "want" %}selected{% endif %}>{{ pr }}</option>
                 {% endfor %}
               </select>
-              <input type="number" name="sort_order" value="0" style="width:4em" title="display order">
+              <input type="number" name="sort_order" value="0" style="width:4em" title="display order" aria-label="Display order">
               <button type="submit" class="ghost">Add shot</button>
             </form>
           </div>
@@ -332,19 +332,19 @@
           {% endfor %}
           <div class="table-scroll">
           <table class="list">
-            <tr><th class="num">#</th><th>Shot</th><th>Category</th><th>Priority</th><th>Note</th><th></th></tr>
+            <tr><th class="num">#</th><th>Shot</th><th>Category</th><th>Priority</th><th>Note</th><th><span class="sr-only">Actions</span></th></tr>
             {% for s in shots %}
             <tr>
-              <td><input type="number" form="shot-{{ s.id }}" name="sort_order"
+              <td><input type="number" form="shot-{{ s.id }}" name="sort_order" aria-label="Order"
                          value="{{ s.sort_order }}" style="width:4em"></td>
-              <td><input type="text" form="shot-{{ s.id }}" name="title" value="{{ s.title }}" required></td>
-              <td><select form="shot-{{ s.id }}" name="category">
+              <td><input type="text" form="shot-{{ s.id }}" name="title" aria-label="Shot" value="{{ s.title }}" required></td>
+              <td><select form="shot-{{ s.id }}" name="category" aria-label="Category">
                 <option value="">—</option>
                 {% for c in shot_categories %}
                 <option value="{{ c }}" {% if s.category == c %}selected{% endif %}>{{ c }}</option>
                 {% endfor %}
               </select></td>
-              <td><select form="shot-{{ s.id }}" name="priority">
+              <td><select form="shot-{{ s.id }}" name="priority" aria-label="Priority">
                 {% for pr in shot_priorities %}
                 <option value="{{ pr }}" {% if s.priority == pr %}selected{% endif %}>{{ pr }}</option>
                 {% endfor %}
@@ -389,7 +389,7 @@
           <div class="panel-head">
             <h2>Testimonial requests</h2>
             <form method="post" action="/admin/studio/projects/{{ p.id }}/testimonial-request" class="inline-form">
-              <select name="gallery_id">
+              <select name="gallery_id" aria-label="Gallery">
                 <option value="">— no gallery —</option>
                 {% for g in galleries %}
                 <option value="{{ g.id }}" {% if p.gallery_id == g.id %}selected{% endif %}>{{ g.title }}</option>

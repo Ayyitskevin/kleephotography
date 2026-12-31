@@ -9,7 +9,7 @@
    snippet fill is delegated in /static/behaviors.js (data-snippet). #}
 {% block topbar %}{% endblock %}
 {% block admin_body %}
-<div class="ib">
+<main class="ib">
 
   {# ── PANE 1: threads ── #}
   <div class="ib-threads">
@@ -51,5 +51,5 @@
   {# ── PANE 3: contact + the real convert actions ── #}
   {% include "admin/_inbox_context.html" %}
 
-</div>
+</main>
 {% endblock %}

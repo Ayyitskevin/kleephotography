@@ -4,6 +4,10 @@
 delete, a dead disk. This file covers the one it cannot: **the host is gone.**
 Fire, theft, a dead machine, a provider closing the account.
 
+> **Container install (production since 2026-12-24):** the paths, services and timers below belong to the
+> systemd install and do not run there. It has a nightly checked backup and a copy on another machine,
+> but **no off-site copy yet**. See [`container/README.md`](container/README.md#backups).
+
 ## The three copies
 
 | Stage | Where | Survives | Runbook |
