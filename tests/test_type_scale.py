@@ -269,7 +269,8 @@ def test_the_form_field_size_is_scoped_to_the_marketing_shell():
     assert [u for u in users if u not in unshelled] == ["site/contact.html", "site/form.html"]
     assert "admin/prospect_form.html" in unshelled
     assert "admin/project_workflow.html" in unshelled
-    assert len(unshelled) == 16 and all(u.startswith(("admin/", "public/")) for u in unshelled), (
+    assert "admin/closeout.html" in unshelled
+    assert len(unshelled) == 17 and all(u.startswith(("admin/", "public/")) for u in unshelled), (
         unshelled
     )
     for name in ("screening.css", "screening-admin.css", "screening-room-tokens.css"):

@@ -484,6 +484,11 @@
     var newStage = body.dataset.stage;
     var pid = dragEl.dataset.pid;
     if (dragEl.dataset.stage === newStage) return;
+    // Keep the card in its actual column until the photographer confirms.
+    if (newStage === "project_closed" || newStage === "archived") {
+      location.assign("/admin/studio/projects/" + pid + "/closeout?status=" + newStage);
+      return;
+    }
     body.insertBefore(dragEl, body.querySelector(".stu-add"));  // optimistic
     dragEl.dataset.stage = newStage;
     var url = board.getAttribute("data-drag-board").replace("{pid}", pid);

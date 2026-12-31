@@ -36,7 +36,7 @@
     {% set _cur = statuses.index(p.status) if p.status in statuses else -1 %}
     {% set stage_label = {"inquiry_received": "Inquiry", "consultation_call": "Intro call",
         "proposal_sent": "Proposal", "contract_signed": "Contract", "retainer_paid": "Retainer",
-        "session_planning": "Shoot", "project_closed": "Gallery", "archived": "Archived"} %}
+        "session_planning": "Shoot", "project_closed": "Closed", "archived": "Archived"} %}
     {% set _gal = (galleries | selectattr('id', 'equalto', p.gallery_id) | first) if p.gallery_id else none %}
     {% set _prop = proposals | first %}
     {% set _ct = contracts | first %}
@@ -429,6 +429,19 @@
           <div class="panel-head"><h2>Task workflow</h2></div>
           <p>Plan prep, editing and follow-up around confirmed shoots.</p>
           <a class="sr-btn sr-btn--ghost" href="/admin/workflows/{{ p.id }}">Review workflow &rarr;</a>
+        </section>
+
+        <section class="panel" id="project-closeout">
+          <h2>Project closeout</h2>
+          {% if p.status in ('project_closed','archived') %}
+          <p>Use project settings to reopen this job. Preview the workflow before enabling it again.</p>
+          {% endif %}
+          {% if p.status != 'project_closed' %}
+          <a class="sr-btn sr-btn--ghost" href="/admin/studio/projects/{{ p.id }}/closeout">Review closeout</a>
+          {% endif %}
+          {% if p.status != 'archived' %}
+          <a class="sr-btn sr-btn--ghost" href="/admin/studio/projects/{{ p.id }}/closeout?status=archived">Review archive</a>
+          {% endif %}
         </section>
 
         <section class="panel room-settings">
