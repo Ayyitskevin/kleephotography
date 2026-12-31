@@ -3,6 +3,27 @@
 from .. import db
 
 
+def client_projects(client_id: int, *, active_only: bool = False):
+    """Show the same confirmed visits as the workspace, in one query per client.
+
+    Keep the client history in creation order. When choosing a job for another
+    visit, show active jobs with the nearest confirmed visit first.
+    """
+    return db.all_(
+        """SELECT p.id, p.title, p.status, p.shoot_date, p.created_at,
+                  COUNT(b.id) AS visit_count, MIN(b.start_utc) AS next_visit,
+                  MIN(b.start_utc) <= datetime('now') AS in_progress
+           FROM projects p LEFT JOIN bookings b
+             ON b.project_id=p.id AND (b.client_id IS NULL OR b.client_id=p.client_id)
+            AND b.status='confirmed' AND b.end_utc > datetime('now')
+           WHERE p.client_id=? AND (?=0 OR p.status NOT IN ('archived','project_closed'))
+           GROUP BY p.id
+           ORDER BY CASE WHEN ? THEN MIN(b.start_utc) END ASC NULLS LAST,
+                    p.created_at DESC, p.id DESC""",
+        (client_id, active_only, active_only),
+    )
+
+
 def workspace(project, today: str, delivery) -> dict:
     key = (project["id"], project["client_id"])
     # A legacy booking can have a project link without a separate client

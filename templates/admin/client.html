@@ -1,5 +1,6 @@
 {% extends "admin/base_admin.html" %}
 {% from "admin/_outreach_preferences.html" import summary as outreach_summary %}
+{% from "admin/_project_visit_summary.html" import visit_summary %}
 {% block title %}{{ c.name }} · Studio · Mise{% endblock %}
 {% import "admin/_copy_link.html" as cp %}
 {% block topbar %}
@@ -47,7 +48,11 @@
     <tr><th>Session</th><th>Status</th><th>Created</th></tr>
     {% for p in projects %}
     <tr>
-      <td><a href="/admin/studio/projects/{{ p.id }}">{{ p.title }}</a></td>
+      <td><a href="/admin/studio/projects/{{ p.id }}">{{ p.title }}</a>
+        {% if p.visit_count or p.status not in ('project_closed', 'archived') %}
+          {{ visit_summary(p) }}
+        {% endif %}
+      </td>
       <td>{{ p.status }}</td>
       <td class="muted">{{ p.created_at[:10] }}</td>
     </tr>

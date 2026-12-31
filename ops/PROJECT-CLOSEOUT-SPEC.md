@@ -97,6 +97,19 @@ Offer **New project for this client** from the completed project and the client 
 
 Open the new workspace and offer separate choices to create a fresh private scheduling link and preview a workflow preset. Nothing sends or enables automatically. Carry over no property notes, address, site contact, files, access links, invoices, pricing, task history or signed documents. Leave client-level communication preferences untouched.
 
+### Review the schedule before starting a new job
+
+**Client → Sessions** and **New project for this client** show the next confirmed
+visit in studio time, whether it has started, and how many more are confirmed.
+The new-project screen puts active jobs with the nearest shoots first. A project
+date by itself does not confirm a shoot. Cancelled, past and pending visits stay
+out of these counts. A booking needs an explicit project link and no conflicting
+client ID.
+
+For twilight photos at Ridge Road, choose the existing listing to review its
+schedule and additional visits. For Oak Street, choose **Start a separate
+project**. The title stays blank and the previous job remains unchanged.
+
 ## Verification and rollout
 
 | Exercise | Acceptance criterion |
