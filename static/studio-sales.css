@@ -13,3 +13,18 @@
 .admin-shell .stu-sales li > div + div { margin-top: .3rem; font-size: .8rem; }
 .admin-shell .stu-sales a { color: var(--sr-cream, var(--ink)); overflow-wrap: anywhere; }
 .admin-shell .stu-sales a:focus-visible { outline: 2px solid var(--sr-amber, var(--terra)); outline-offset: 3px; }
+
+.admin-shell .stu-review { overflow-wrap: anywhere; }
+.admin-shell .stu-review a { text-decoration: underline; text-underline-offset: .2em; }
+.admin-shell .stu-review li { padding-block: 1rem; }
+.admin-shell .stu-review nav,
+.admin-shell .stu-review-search {
+  display: flex; flex-wrap: wrap; align-items: end; gap: .75rem;
+}
+.admin-shell .stu-review nav a { padding-block: .75rem; }
+.admin-shell .stu-review-search { margin-bottom: 1.5rem; }
+.admin-shell .stu-review-search label { display: grid; gap: .4rem; min-width: 0; }
+.admin-shell .stu-review-search label:first-child { flex: 1 1 16rem; }
+.admin-shell .stu-review-search :is(input, select) { width: 100%; min-width: 0; }
+.admin-shell .stu-review-search :is(input, select, button, a) { min-height: 44px; }
+.admin-shell .stu-review-search a { display: inline-flex; align-items: center; }

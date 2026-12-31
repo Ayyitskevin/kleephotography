@@ -86,6 +86,39 @@ def gallery_activity(history, emails):
     return attempts, remaining
 
 
+# Shared by the repeat-project chooser and the advisory sales list.
+_UPCOMING = """
+WITH upcoming AS (
+    SELECT id, project_id, client_id, COALESCE(datetime(start_utc),start_utc) AS start_utc
+    FROM bookings
+    WHERE status='confirmed' AND COALESCE(datetime(end_utc),end_utc) > datetime('now')
+)
+"""
+
+
+def review_work(project_ids):
+    """One task and one appointment summary per visible project, with no join fan-out."""
+    if not project_ids:
+        return {}
+    marks = ",".join("?" * len(project_ids))
+    rows = db.all_(
+        _UPCOMING
+        + f""", work AS (
+            SELECT project_id, id, title, due_date,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY project_id ORDER BY NULLIF(due_date,'') IS NULL, due_date, id DESC
+                   ) AS position
+              FROM tasks WHERE project_id IN ({marks}) AND done=0 AND canceled_at IS NULL
+        )
+        SELECT p.id, w.id AS task_id, w.title AS task_title, w.due_date, MIN(b.start_utc) AS next_visit
+          FROM projects p LEFT JOIN work w ON w.project_id=p.id AND w.position=1
+          LEFT JOIN upcoming b ON b.project_id=p.id AND (b.client_id IS NULL OR b.client_id=p.client_id)
+         WHERE p.id IN ({marks}) GROUP BY p.id""",
+        (*project_ids, *project_ids),
+    )
+    return {r["id"]: r for r in rows}
+
+
 def client_projects(client_id: int, *, active_only: bool = False):
     """Show the same confirmed visits as the workspace, in one query per client.
 
@@ -93,11 +126,8 @@ def client_projects(client_id: int, *, active_only: bool = False):
     visit, show active jobs with the nearest confirmed visit first.
     """
     return db.all_(
-        """WITH upcoming AS (
-              SELECT id, project_id, client_id, COALESCE(datetime(start_utc),start_utc) AS start_utc
-              FROM bookings
-              WHERE status='confirmed' AND COALESCE(datetime(end_utc),end_utc) > datetime('now')
-           )
+        _UPCOMING
+        + """
            SELECT p.id, p.title, p.status, p.shoot_date, p.created_at,
                   COUNT(b.id) AS visit_count, MIN(b.start_utc) AS next_visit,
                   MIN(b.start_utc) <= datetime('now') AS in_progress
