@@ -1,4 +1,4 @@
-"""One read-only prospect timeline. Contacts and handoffs have their own receipts.
+"""One read-only prospect timeline. Contacts, notes and handoffs have their own receipts.
 Only task transitions come from audit_log. Never turn today's task into a past event.
 """
 
@@ -10,7 +10,7 @@ from .. import db
 from . import rules
 
 PAGE_SIZE = 50
-KINDS = {"all": "All", "contact": "Contact", "task": "Task", "handoff": "Handoff"}
+KINDS = {"all": "All", "contact": "Contact", "task": "Task", "handoff": "Handoff", "note": "Notes"}
 _TASK_LABELS = {
     "schedule": "Scheduled",
     "reschedule": "Rescheduled",
@@ -29,6 +29,8 @@ WITH events(recorded_at, kind, source_id) AS (
      WHERE t.prospect_id=? AND a.entity_type='prospect_task'
        AND a.action IN ('schedule','reschedule','complete','cancel')
     UNION ALL
+    SELECT recorded_at, 'note', id FROM prospect_notes WHERE prospect_id=?
+    UNION ALL
     SELECT created_at, 'handoff', prospect_id FROM prospect_handoffs WHERE prospect_id=?
 ), filtered AS (
     SELECT * FROM events WHERE ?='all' OR kind=?
@@ -41,9 +43,11 @@ _PAGE = """
      ORDER BY recorded_at DESC, kind DESC, source_id DESC LIMIT ?
 )
 SELECT page.*, c.channel, c.direction, c.outcome, c.occurred_on, c.notes,
+       n.body AS note_body, n.correction_of_id,
        a.action, a.diff_json, t.title AS task_title, p.title AS project_title, p.id AS project_id
   FROM page
   LEFT JOIN prospect_contact_events c ON page.kind='contact' AND c.id=page.source_id
+  LEFT JOIN prospect_notes n ON page.kind='note' AND n.id=page.source_id
   LEFT JOIN audit_log a ON page.kind='task' AND a.id=page.source_id
   LEFT JOIN tasks t ON t.id=a.entity_id
   LEFT JOIN prospect_handoffs h ON page.kind='handoff' AND h.prospect_id=page.source_id
@@ -74,6 +78,14 @@ def _event(row) -> Event:
             f"{rules.CHANNELS[row['channel']]} · {rules.OUTCOMES[row['outcome']]}",
             notes=row["notes"],
             occurred_on=row["occurred_on"],
+        )
+    if row["kind"] == "note":
+        target = row["correction_of_id"]
+        return Event(
+            *key,
+            "Correction" if target else "Internal note",
+            f"Note #{row['source_id']}" + (f" · corrects note #{target}" if target else ""),
+            notes=row["note_body"],
         )
     if row["kind"] == "handoff":
         return Event(
@@ -107,14 +119,15 @@ def page(prospect_id: int, *, kind="all", channel="", before="") -> dict:
     if kind not in KINDS or (channel and (kind != "contact" or channel not in rules.CHANNELS)):
         kind, channel, before = "all", "", ""
         notice = "Unknown history filter. Showing all activity."
-    args = (prospect_id, channel, channel, prospect_id, prospect_id, kind, kind)
+    args = (prospect_id, channel, channel, prospect_id, prospect_id, prospect_id, kind, kind)
     with closing(db.connect()) as con:
         con.execute("BEGIN")
         counts = con.execute(
             "SELECT (SELECT COUNT(*) FROM prospect_contact_events WHERE prospect_id=?),"
             " (SELECT COUNT(*) FROM tasks WHERE prospect_id=?),"
-            " EXISTS(SELECT 1 FROM prospect_handoffs WHERE prospect_id=?)",
-            (prospect_id, prospect_id, prospect_id),
+            " EXISTS(SELECT 1 FROM prospect_handoffs WHERE prospect_id=?),"
+            " (SELECT COUNT(*) FROM prospect_notes WHERE prospect_id=?)",
+            (prospect_id, prospect_id, prospect_id, prospect_id),
         ).fetchone()
         # Resolve the cursor against this prospect and filter. Only a stored tuple
         # can set the boundary, including when a different prospect shares the time.
@@ -145,6 +158,7 @@ def page(prospect_id: int, *, kind="all", channel="", before="") -> dict:
         "contact_count": counts[0],
         "task_count": counts[1],
         "has_handoff": bool(counts[2]),
+        "note_count": counts[3],
         "older": older,
         "has_newer": anchor is not None,
     }

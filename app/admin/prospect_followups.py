@@ -74,6 +74,7 @@ def detail_context(prospect_id: int) -> dict:
         else None,
         "schedule_operation_key": str(uuid.uuid4()),
         "contact_operation_key": str(uuid.uuid4()),
+        "note_operation_key": uuid.uuid4().hex,
     }
 
 

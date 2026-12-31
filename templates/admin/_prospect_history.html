@@ -6,7 +6,7 @@
 <details class="sr-followup-disclosure sr-followup-history" id="prospect-history"
          hx-target="this" hx-select="#prospect-history" hx-swap="outerHTML" hx-sync="this:replace"
          {% if history.expanded %}open{% endif %}>
-  <summary{% if history.expanded %} data-prospect-focus{% endif %}>History <span class="muted">· {{ history.contact_count }} contact record{{ 's' if history.contact_count != 1 }} · {{ history.task_count }} action{{ 's' if history.task_count != 1 }}{% if history.has_handoff %} · 1 handoff{% endif %}</span></summary>
+  <summary id="prospect-history-heading"{% if history.expanded %} data-prospect-focus{% endif %}>History <span class="muted">· {{ history.contact_count }} contact record{{ 's' if history.contact_count != 1 }} · {{ history.task_count }} action{{ 's' if history.task_count != 1 }}{% if history.note_count %} · {{ history.note_count }} note{{ 's' if history.note_count != 1 }}{% endif %}{% if history.has_handoff %} · 1 handoff{% endif %}</span></summary>
   <section aria-label="Prospect history">
     <nav class="sr-followup-filters" aria-label="History type">
       {% for key, label, url in history.filters %}{{ history_link(url, label, history.kind == key) }}{% endfor %}
@@ -36,6 +36,9 @@
               {% if event.occurred_on %}<p>Happened on <time datetime="{{ event.occurred_on }}">{{ event.occurred_on }}</time></p>{% endif %}
               {% if event.due %}<p>Due {{ event.due }}</p>{% endif %}
               {% if event.notes %}<p class="sr-followup-notes">{{ event.notes }}</p>{% endif %}
+              {% if event.kind == 'note' %}
+                <a href="/admin/studio/prospects/{{ prospect_id }}/notes/{{ event.source_id }}/correct{{ note_query }}">Correct note #{{ event.source_id }}</a>
+              {% endif %}
             </div>
           </li>
         {% endfor %}
