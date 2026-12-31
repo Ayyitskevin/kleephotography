@@ -43,6 +43,7 @@
             <form method="post" action="/admin/inbox/{{ active.id }}/retry-owner-email" class="ib-health-retry"
                   hx-post="/admin/inbox/{{ active.id }}/retry-owner-email" hx-target="#ib-convo" hx-swap="outerHTML">
               <input type="hidden" name="tab" value="{{ tab }}">
+              {% if offset %}<input type="hidden" name="offset" value="{{ offset }}">{% endif %}
               <button type="submit" class="link">Retry owner email</button>
             </form>
             {% endif %}
@@ -64,12 +65,14 @@
             <form method="post" action="/admin/inbox/{{ active.id }}/notion-orphan/relink" class="ib-health-retry"
                   hx-post="/admin/inbox/{{ active.id }}/notion-orphan/relink" hx-target="#ib-convo" hx-swap="outerHTML">
               <input type="hidden" name="tab" value="{{ tab }}">
+              {% if offset %}<input type="hidden" name="offset" value="{{ offset }}">{% endif %}
               <button type="submit" class="link">Relink orphan page</button>
             </form>
             {% endif %}
             <form method="post" action="/admin/inbox/{{ active.id }}/notion-orphan/dismiss" class="ib-health-retry"
                   hx-post="/admin/inbox/{{ active.id }}/notion-orphan/dismiss" hx-target="#ib-convo" hx-swap="outerHTML">
               <input type="hidden" name="tab" value="{{ tab }}">
+              {% if offset %}<input type="hidden" name="offset" value="{{ offset }}">{% endif %}
               <button type="submit" class="link">Dismiss orphan</button>
             </form>
             {% endif %}
@@ -87,12 +90,12 @@
            href="{% if active.converted_proposal_id %}/admin/studio/proposals/{{ active.converted_proposal_id }}{% elif active.converted_project_id %}/admin/studio/projects/{{ active.converted_project_id }}{% elif active.converted_client_id %}/admin/studio/clients/{{ active.converted_client_id }}{% else %}/admin/studio{% endif %}">
           <span aria-hidden="true">✦</span><span class="ib-act-t">Open converted record</span><span>→</span></a>
         <form method="post" action="/admin/studio/inquiries/{{ active.id }}/unconvert">
-          <input type="hidden" name="return_to" value="/admin/inbox?tab={{ tab }}&sel={{ active.id }}">
+          <input type="hidden" name="return_to" value="/admin/inbox?tab={{ tab }}&sel={{ active.id }}{% if offset %}&offset={{ offset }}{% endif %}">
           <button class="ib-act" type="submit"><span aria-hidden="true">↩</span><span class="ib-act-t">Undo conversion</span></button>
         </form>
       {% elif active.is_dismissed %}
         <form method="post" action="/admin/studio/inquiries/{{ active.id }}/undismiss">
-          <input type="hidden" name="return_to" value="/admin/inbox?tab={{ tab }}&sel={{ active.id }}">
+          <input type="hidden" name="return_to" value="/admin/inbox?tab={{ tab }}&sel={{ active.id }}{% if offset %}&offset={{ offset }}{% endif %}">
           <button class="ib-act ib-act-primary" type="submit"><span aria-hidden="true">↩</span><span class="ib-act-t">Restore to pipeline</span><span>→</span></button>
         </form>
       {% else %}
@@ -105,7 +108,7 @@
           <button class="ib-act" type="submit"><span aria-hidden="true">⊞</span><span class="ib-act-t">Convert inquiry</span></button>
         </form>
         <form method="post" action="/admin/studio/inquiries/{{ active.id }}/dismiss">
-          <input type="hidden" name="return_to" value="/admin/inbox?tab={{ tab }}&sel={{ active.id }}">
+          <input type="hidden" name="return_to" value="/admin/inbox?tab={{ tab }}&sel={{ active.id }}{% if offset %}&offset={{ offset }}{% endif %}">
           <button class="ib-act" type="submit"><span aria-hidden="true">✕</span><span class="ib-act-t">Dismiss</span></button>
         </form>
       {% endif %}
