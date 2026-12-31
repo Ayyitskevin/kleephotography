@@ -5,7 +5,7 @@
    shows only what's real and links out to the actual management routes. All
    read-only here. #}
 {% block topbar %}
-<div class="pgtop">
+<header class="pgtop">
   <div class="pgtop-lead">
     <p class="pgtop-eyebrow">Content portal</p>
     <h1>Brand kits &amp; caption packs</h1>
@@ -21,10 +21,10 @@
       {% endfor %}
     </div>
   </div>
-</div>
+</header>
 {% endblock %}
 {% block admin_body %}
-<div class="fin-wrap">
+<main class="fin-wrap">
 
   <section class="fin-summary fin-summary-4">
     {% for c in cards %}
@@ -80,7 +80,7 @@
       <span class="ct-block-note">Files clients shared — logos, menus, vector art</span>
     </div>
     {% if assets %}
-    <div class="fin-tbl-scroll">
+    <div class="fin-tbl-scroll" role="region" aria-label="Brand assets" tabindex="0">
       <table class="fin-tbl ct-asset-tbl">
         <thead><tr>
           <th>File</th><th>Client</th><th class="fin-num">Size</th><th>Added</th>
@@ -159,5 +159,5 @@
     {% endif %}
   </section>
 
-</div>
+</main>
 {% endblock %}

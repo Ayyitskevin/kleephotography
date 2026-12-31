@@ -2,9 +2,11 @@
 
 import calendar as cal
 import datetime as dt
+from contextlib import closing
 
 from .. import config, db, outreach
-from . import common, studio
+from ..sales import replies
+from . import common, prospect_followups, studio
 
 # Active sales-funnel stages for the Home pipeline strip (archived is terminal,
 # shown only in the deep Studio view). Mirrors the projects.status CHECK
@@ -153,47 +155,15 @@ def _ctx_open_tasks(today_iso: str) -> list:
     return [r for r in rows if r["prospect_id"] not in held][:6]
 
 
-def reply_evidence(inq, *, replied: bool, draft: bool = False) -> str:
-    """Name what actually happened. An owner notification or a conversion is not a reply."""
-    if replied:
-        return "Reply recorded"
-    if draft:
-        return "Converted to a draft. No reply recorded."
-    if inq["converted_at"]:
-        return "Converted. No reply recorded."
-    status = inq["owner_email_status"]
-    if inq["owner_email_delivered_at"] or status == "delivered":
-        return "Owner notified. No reply recorded."
-    if status == "failed":
-        return "Owner notification failed. No reply recorded."
-    if status == "in_flight":
-        return "Owner notification is sending. No reply recorded."
-    return "No reply recorded."
-
-
-def _ctx_reply_queue() -> dict:
-    """Reply queue (v4 dashboard) — open inquiries as actionable rows with an
-    honest waiting age and a channel-appropriate second action. Oldest first
-    in SQL, not in Python: the ones that have waited longest are the point of
-    the queue, so they must survive the LIMIT. The headline count is
-    new_inquiries (all of them), never this six-row slice. No writes."""
+def _ctx_reply_queue(today_iso: str) -> dict:
+    """Filter before limiting the preview. Pipeline size is a separate count."""
     queue = []
+    where, order = replies.REVIEW
     rows = db.all_(
-        """SELECT * FROM inquiries
-           WHERE converted_at IS NULL AND dismissed_at IS NULL
-           ORDER BY created_at ASC LIMIT 6"""
+        replies.THREADS
+        + f"SELECT *, COUNT(*) OVER() AS total FROM threads WHERE {where} {order} LIMIT 6",
+        (today_iso,),
     )
-    replied_ids = set()
-    if rows:
-        marks = ",".join("?" * len(rows))
-        replied_ids = {
-            r["inquiry_id"]
-            for r in db.all_(
-                f"""SELECT DISTINCT inquiry_id FROM messages
-                    WHERE direction='out' AND inquiry_id IN ({marks})""",
-                tuple(r["id"] for r in rows),
-            )
-        }
     for r in rows:
         try:
             # inquiries.created_at is SQLite datetime('now') — UTC. Comparing it
@@ -201,17 +171,22 @@ def _ctx_reply_queue() -> dict:
             # so a lead that has waited three days reads "2d" for part of each day.
             age_days = (
                 dt.datetime.now(dt.UTC).replace(tzinfo=None)
-                - dt.datetime.fromisoformat(r["created_at"][:19])
+                - dt.datetime.fromisoformat(r["waiting_since"][:19])
             ).days
         except (ValueError, TypeError):
             age_days = 0
-        is_sms = bool(r["phone"]) and not r["email"]
+        review_only = r["reply_state"] in ("call", "missing")
+        is_sms = bool(r["phone"]) and not r["email"] and not review_only
         queue.append(
             {
                 "id": r["id"],
                 "name": r["name"] or r["phone"] or "Unknown",
                 "initials": ("".join(w[0] for w in (r["name"] or "").split()[:2]).upper()) or "+1",
-                "age_days": age_days,
+                "age_days": max(age_days, 0),
+                "key": r["reply_key"],
+                "converted": bool(r["converted_at"]),
+                "action": "Review" if review_only else "Reply",
+                "url": f"/admin/inbox?tab=review&sel={r['id']}",
                 "context": " · ".join(
                     x
                     for x in (
@@ -223,13 +198,19 @@ def _ctx_reply_queue() -> dict:
                     )
                     if x
                 ),
-                "second": "Text back"
+                "second": None
+                if review_only or r["converted_at"]
+                else "Text back"
                 if is_sms
                 else ("Draft proposal" if r["kind"] == "booking" else "Book intro call"),
-                "evidence": reply_evidence(r, replied=r["id"] in replied_ids),
+                "evidence": replies.reply_evidence(r),
             }
         )
-    return {"queue": queue, "oldest_wait_days": queue[0]["age_days"] if queue else 0}
+    return {
+        "queue": queue,
+        "reply_count": rows[0]["total"] if rows else 0,
+        "oldest_wait_days": queue[0]["age_days"] if queue else 0,
+    }
 
 
 def _ctx_recent_galleries() -> list:
@@ -402,7 +383,7 @@ def _ctx_dismissed_today(today_iso: str) -> set:
     }
 
 
-def _ctx_next_steps(dismissed_today: set, today_iso: str) -> list:
+def _ctx_next_steps(dismissed_today: set, today_iso: str, queue: list) -> list:
     """Derived nudges — display-only, NEVER auto-send. Cleared nudges are
     dropped, then the list is sliced: filtering BEFORE the slice is what keeps
     up to 8 LIVE nudges on screen instead of letting dismissed ones eat the
@@ -426,21 +407,16 @@ def _ctx_next_steps(dismissed_today: set, today_iso: str) -> list:
                 "url": f"/admin/studio/invoices/{r['id']}",
             }
         )
-    for r in db.all_(
-        """SELECT id, name, business,
-                  CAST(julianday('now') - julianday(created_at) AS INTEGER) AS age_d
-           FROM inquiries
-           WHERE converted_at IS NULL AND dismissed_at IS NULL
-             AND created_at < datetime('now', '-2 days')
-           ORDER BY created_at ASC LIMIT 5"""
-    ):
-        who = r["business"] or r["name"]
+    for q in queue[:5]:
+        if q["age_days"] < 2:
+            break
+        verb = "Reply to" if q["action"] == "Reply" else "Review"
         next_steps.append(
             {
                 "tone": "warn",
-                "key": f"inq_reply:{r['id']}",
-                "text": f"Reply to {who} — inquiry {r['age_d']}d old",
-                "url": "/admin/inbox",
+                "key": q["key"],
+                "text": f"{verb} {q['name']} — waiting {q['age_days']}d",
+                "url": q["url"],
             }
         )
     # "Mark sent" and "email it" are two separate acts, and nothing else
@@ -543,26 +519,64 @@ def _ctx_next_steps(dismissed_today: set, today_iso: str) -> list:
     return [n for n in next_steps if n["key"] not in dismissed_today][:8]
 
 
+def _ctx_prospect_work(today_iso: str) -> tuple[list[dict], dict]:
+    """Eligible due prospect work and separate held count from one snapshot.
+
+    Reuses prospect_followups._queue_rows so Home, Daily follow-ups and guided
+    review share one outreach-filtered projection and deterministic due-date,
+    prospect-ID order. Held prospects stay out of the due count and cards."""
+    with closing(db.connect()) as con:
+        con.execute("BEGIN")
+        due_rows = prospect_followups._queue_rows("due", "", connection=con, today=today_iso)
+        held_rows = prospect_followups._queue_rows("held", "", connection=con, today=today_iso)
+    return due_rows, {
+        "due_total": len(due_rows),
+        "overdue_total": sum(1 for r in due_rows if r["due_date"] < today_iso),
+        "held_total": len(held_rows),
+        "due_url": "/admin/studio/prospects/follow-ups?filter=due",
+        "held_url": "/admin/studio/prospects/follow-ups?filter=held",
+    }
+
+
+def _prospect_restriction_note(policy: dict) -> str:
+    """Surface partial channel exclusions without implying consent elsewhere."""
+    parts: list[str] = []
+    if policy.get("blocked"):
+        parts.append(
+            f"Excluded: {', '.join(policy['blocked'])} (check preferences; no consent implied)"
+        )
+    if policy.get("preference_conflict"):
+        parts.append("Conflicting channel preferences")
+    return " · ".join(parts)
+
+
 def _ctx_on_deck(
-    next_steps: list, dismissed_today: set, open_invoices: list, queue: list, recent_galleries: list
+    next_steps: list,
+    dismissed_today: set,
+    open_invoices: list,
+    queue: list,
+    due_prospects: list,
+    recent_galleries: list,
+    today_iso: str,
 ) -> list:
     """ON DECK (Screening Room 3h): the ONE ranked queue — money → replies →
-    shipping → booking — merged from the read-only strips. Cards that
-    correspond to a next_steps nudge carry its key so the existing dismiss
-    endpoint doubles as "clear for today"; nothing here writes anything.
+    dated prospect commitments → shipping → booking — merged from the read-only
+    strips. Cards that correspond to a next_steps nudge carry its key so the
+    existing dismiss endpoint doubles as "clear for today"; prospect cards carry
+    no dismiss key so deck navigation can never complete or snooze a task.
 
     Composed from lists already fetched rather than re-querying, so a card and
     the strip it came from can never disagree about the same row."""
     on_deck: list[dict] = []
     nudge_by_key = {n["key"]: n for n in next_steps}
 
-    def _deck(lane, stock, title, meta, url, action, badge="", key=None, second=None):
+    def _deck(lane, stock, title, meta, url, action, badge="", key=None, second=None, note=""):
         # Honor the snooze: ◯ (and the mobile swipe) say "until tomorrow", so a
         # card whose nudge was dismissed today leaves the deck for the rest of
         # the local day — it re-ranks tomorrow if the condition still holds.
         if key is not None and key in dismissed_today:
             return
-        if key is not None and key not in nudge_by_key:
+        if lane != "reply" and key is not None and key not in nudge_by_key:
             key = None
         else:
             nudge_by_key.pop(key, None)
@@ -572,6 +586,7 @@ def _ctx_on_deck(
                 "stock": stock,
                 "title": title,
                 "meta": meta,
+                "note": note,
                 "url": url,
                 "action": action,
                 "badge": badge,
@@ -598,13 +613,25 @@ def _ctx_on_deck(
         _deck(
             "reply",
             "pl",
-            f"Reply to {q['name']}",
+            f"Reply to {q['name']}" if q["action"] == "Reply" else f"Review {q['name']}",
             " · ".join(part for part in (q["context"], q["evidence"]) if part),
-            f"/admin/inbox?sel={q['id']}",
-            "Reply",
+            q["url"],
+            q["action"],
             badge=f"{q['age_days']}d",
-            key=f"inq_reply:{q['id']}",
+            key=q["key"],
             second=q["second"],
+        )
+    for p in due_prospects[:8]:
+        overdue = p["due_date"] < today_iso
+        _deck(
+            "prospect",
+            "amber" if overdue else "re",
+            p["business"],
+            f"{p['title']} · due {p['due_date']}",
+            f"/admin/studio/prospects/review-work?review=due&prospect_id={p['id']}",
+            "Review",
+            badge="Overdue" if overdue else "Due today",
+            note=_prospect_restriction_note(p["outreach"]),
         )
     for g in recent_galleries:
         if g["published"] or not g["n_assets"]:
@@ -632,7 +659,7 @@ def _ctx_on_deck(
             "Open",
         )
         on_deck[-1]["key"] = n["key"]
-    lane_rank = {"money": 0, "reply": 1, "shipping": 2, "booking": 3}
+    lane_rank = {"money": 0, "reply": 1, "prospect": 2, "shipping": 3, "booking": 4}
     on_deck.sort(key=lambda c: lane_rank.get(c["lane"], 9))
     return on_deck[:8]
 
@@ -741,11 +768,12 @@ def _home_context() -> dict:
     today = studio._today()
     today_iso = today.isoformat()
     counts = _ctx_headline_counts(today_iso)
-    queue = _ctx_reply_queue()
+    queue = _ctx_reply_queue(today_iso)
+    due_prospects, prospect_work = _ctx_prospect_work(today_iso)
     invoices = _ctx_invoices(today_iso)
     recent_galleries = _ctx_recent_galleries()
     dismissed_today = _ctx_dismissed_today(today_iso)
-    next_steps = _ctx_next_steps(dismissed_today, today_iso)
+    next_steps = _ctx_next_steps(dismissed_today, today_iso, queue["queue"])
     # One GROUP BY for both money widgets. The reel and the month-to-date figure
     # ask the same question of the same table, so computing it twice would be
     # both wasted work and a second chance for them to disagree.
@@ -757,6 +785,7 @@ def _home_context() -> dict:
         "kpi": _ctx_kpi(),
         "open_tasks": _ctx_open_tasks(today_iso),
         **queue,
+        "prospect_work": prospect_work,
         "recent_galleries": recent_galleries,
         "revenue_months": _ctx_revenue_months(today, by_ym),
         "horizon_shoots": _ctx_horizon_shoots(today_iso),
@@ -769,7 +798,9 @@ def _home_context() -> dict:
             dismissed_today,
             invoices["open_invoices"],
             queue["queue"],
+            due_prospects,
             recent_galleries,
+            today_iso,
         ),
         "docs_in_flight": _ctx_docs_in_flight(),
         "revenue": _ctx_revenue(counts["outstanding"], today, by_ym),

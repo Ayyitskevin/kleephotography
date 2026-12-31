@@ -4,15 +4,15 @@
    No email-ingest address and no AI auto-matching (the prototype's "forward to
    receipts@…, auto-matched" is fabricated) — linking is an explicit operator choice. #}
 {% block topbar %}
-<div class="pgtop">
+<header class="pgtop">
   <div class="pgtop-lead">
     <h1>Receipt inbox</h1>
     <p class="pgtop-sub">Upload a photo or PDF, then link it to an expense</p>
   </div>
-</div>
+</header>
 {% endblock %}
 {% block admin_body %}
-<div class="fin-wrap">
+<main class="fin-wrap">
   {% include "admin/_money_nav.html" %}
 
   <section class="fin-summary fin-summary-3">
@@ -80,5 +80,5 @@
   <p class="fin-note">Scans live on your own server, never a third party. Linking is
     manual and honest — an expense shows &ldquo;✓ Receipt&rdquo; once a scan points at it.
     Deleting an expense leaves its receipt here (unlinked) rather than destroying the scan.</p>
-</div>
+</main>
 {% endblock %}

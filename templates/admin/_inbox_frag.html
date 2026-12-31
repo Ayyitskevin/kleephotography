@@ -6,3 +6,5 @@
 {% include "admin/_inbox_convo.html" %}
 {% include "admin/_inbox_context.html" %}
 {% if active_thread %}{% set t = active_thread %}{% include "admin/_inbox_row.html" %}{% endif %}
+
+<span id="ib-review-count" class="ib-tab-n" hx-swap-oob="outerHTML">{{ counts.review }}</span>

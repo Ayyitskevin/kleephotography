@@ -1,7 +1,8 @@
 # Mise backup & restore
 
-Production runs from `/opt/mise` on a single always-on host (`<prod-host>` — see
-[`DEPLOY.md`](DEPLOY.md)). This file is the runbook for what protects the database
+**Production has used the container install since 2026-12-24, and its backups are described in
+[`container/README.md`](container/README.md#backups).** The rest of this page is for the systemd install
+under `/opt/mise` (see [`DEPLOY.md`](DEPLOY.md)). This file is the runbook for what protects the database
 and how to get it back.
 
 ## What runs today

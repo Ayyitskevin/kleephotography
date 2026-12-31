@@ -1,16 +1,34 @@
 # Deploy Mise to production
 
-Canonical production tree: **`<prod-host>` `/opt/mise`** · `kleephotography.com`
-(uvicorn on loopback; public traffic via Cloudflare tunnel).
-
-Host: **`<prod-host>`** — the always-on node, reachable over the operator's private
-network only. Its real name, address, and SSH alias live in the operator's private
-ops notes, not in this repo; substitute your own everywhere `<prod-host>` appears.
+**Production runs in the container install** ([`container/README.md`](container/README.md)) since
+2026-12-24, on a host whose name and address stay in the operator's private notes. The systemd install
+under `/opt/mise` still works, but its old hosts are stopped copies: starting one beside the live
+container splits clients between two databases.
 
 Working clones (laptops, CI, agent workspaces) are **not** production. Never
-scratch-edit files under `/opt/mise` outside a deliberate deploy.
+scratch-edit production files outside a deliberate deploy.
 
-## Full-site deploy (normal path)
+## Container deploy (production)
+
+Pushing to `main` changes nothing live. A human approves each deploy, and it runs in this order:
+
+1. The commit is on `main`, newer than the live one, and its GitHub checks passed.
+2. No migration that already exists was edited or deleted (`git diff --name-status <live> <new> --
+   'migrations/*.sql'` shows only `A`). `db.migrate()` skips an edited file without saying so.
+3. Build `mise:<commit>` as described in [`container/README.md`](container/README.md#build).
+4. Start it with no network, made-up settings and a copy of the newest backup. It must start, serve its
+   pages, pass `PRAGMA integrity_check`, and keep every table and row.
+5. Back up: `docker compose exec backup python /usr/local/lib/mise-backup.py --once`, then copy that
+   backup to another machine.
+6. `docker load` the image on the host, update `compose.yaml`, set `MISE_COMMIT` in `.env`, then
+   `docker compose up -d`. **Starting it applies the pending migrations.**
+7. Wait for both containers to be healthy, then run the spot checks below.
+
+To go back when the update added **no** migration, set the previous `MISE_COMMIT` and run
+`docker compose up -d`. If it added one, restore the backup from step 5 instead: older code on a newer
+database is not supported.
+
+## Full-site deploy (systemd install, not production now)
 
 After `main` has the commit you want:
 
@@ -75,10 +93,11 @@ they differ, so the last line's `active` is the restart's own result.
   [`MONITORING.md`](MONITORING.md).
 - Home, one specialty spoke, `/portfolio`, `/admin` → login
 - One gallery PIN page; browser console clear of CSP `Refused to execute…`
-- Rollback look only: `MISE_SCREENING_ROOM=false` in the prod `/opt/mise/.env` +
-  restart (no git revert)
+- Rollback look only: `MISE_SCREENING_ROOM=false` in the settings file (`mise.env` in the container
+  install) + restart (no git revert)
 
-Data rollback is the nightly backup chain — see [`BACKUP.md`](BACKUP.md).
+Data rollback is the nightly backup chain: [`container/README.md`](container/README.md#backups), or
+[`BACKUP.md`](BACKUP.md) for the systemd install.
 
 ## Specialty slice script (not full deploy)
 
@@ -86,8 +105,7 @@ Data rollback is the nightly backup chain — see [`BACKUP.md`](BACKUP.md).
 slice (Plutus/Argus/Platekit modules, one admin gallery template, `mise.css`). It
 takes its SSH target from `MISE_FLOW_HOST` — set that explicitly before running it,
 there is no default, so a typo cannot ship to the wrong box. Use it only for that
-surgical patch — **not** as “how main reaches prod.” Ordinary template/app/static
-changes use the git pull path above.
+surgical patch on a systemd install. It cannot reach the container, so it does **not** update production.
 
 It **refuses to run** from a dirty tree, or from a HEAD not yet merged into
 `origin/main`: rsync overwrites live files with whatever is in your clone, so a stale
