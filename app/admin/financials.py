@@ -2,9 +2,10 @@
 the operator's own bookkeeping (expenses, mileage, receipts).
 
 Adapts the Admin Financials / Client P&L / Expenses / Mileage / Receipts
-prototypes. Income (collected cash from `payments`, outstanding from open
-`invoices`) and Client P&L are read-only over real Stripe data; Mise stores no
-sales-tax or processing fee, so those columns read honestly ($0.00 / "—").
+prototypes. Income (collected cash from `payments` and `booking_payments`,
+outstanding from open `invoices`) and Client P&L are read-only over real Stripe
+data; Mise stores no sales-tax or processing fee, so those columns read honestly
+($0.00 / "—").
 
 Expenses, Mileage, and Receipts are real CRUD over operator-entered data — Kevin's
 own bookkeeping, not client money. The prototypes' fabricated features (calendar
@@ -61,10 +62,8 @@ def _initials(name: str) -> str:
 def _range_bounds(key: str) -> tuple[str, str]:
     """(start, end) ISO dates, end exclusive. Default quarter.
 
-    These come off the studio's wall clock, so every query that spends them
-    converts stored-UTC created_at with 'localtime' before comparing. Straight
-    string comparison would drop a payment taken late on the last evening of the
-    range — already tomorrow in UTC — out of the month it was collected in."""
+    Convert these local midnights with common.utc_bounds before comparing
+    to stored UTC timestamps."""
     today = studio._today()
     if key == "month":
         start = today.replace(day=1)
@@ -86,21 +85,26 @@ def _range_bounds(key: str) -> tuple[str, str]:
 
 
 def _collected_rows(start: str, end: str):
-    """Real Stripe payment events in range, newest first. `d` rides out on the
-    studio clock so the date a row prints is the date that selected it."""
+    bounds = common.utc_bounds(start, end)
     return db.all_(
-        """SELECT datetime(pm.created_at, 'localtime') AS d,
-                  pm.amount_cents AS cents, pm.kind AS kind,
-                  i.id AS inv_id, i.title AS title,
-                  c.name AS client, c.company AS company
+        """SELECT 'invoice' AS source, i.id AS ref_id, i.title AS title,
+                  c.name AS client, c.company AS company,
+                  datetime(pm.created_at, 'localtime') AS d, pm.amount_cents AS cents
            FROM payments pm
            JOIN invoices i ON i.id = pm.invoice_id
            JOIN projects p ON p.id = i.project_id
            JOIN clients  c ON c.id = p.client_id
-           WHERE date(pm.created_at, 'localtime') >= ?
-             AND date(pm.created_at, 'localtime') < ?
-           ORDER BY pm.created_at DESC""",
-        (start, end),
+           WHERE pm.created_at >= ? AND pm.created_at < ?
+           UNION ALL
+           SELECT 'booking' AS source, b.id AS ref_id, e.name AS title,
+                  b.name AS client, NULL AS company,
+                  datetime(bp.created_at, 'localtime') AS d, bp.amount_cents AS cents
+           FROM booking_payments bp
+           JOIN bookings    b ON b.id = bp.booking_id
+           JOIN event_types e ON e.id = b.event_type_id
+           WHERE bp.created_at >= ? AND bp.created_at < ?
+           ORDER BY d DESC""",
+        bounds + bounds,
     )
 
 
@@ -117,22 +121,22 @@ def _outstanding_rows(start: str, end: str):
            JOIN projects p ON p.id = i.project_id
            JOIN clients  c ON c.id = p.client_id
            WHERE i.status IN ('sent','viewed','deposit_paid')
-             AND date(i.created_at, 'localtime') >= ?
-             AND date(i.created_at, 'localtime') < ?
+             AND i.created_at >= ? AND i.created_at < ?
            ORDER BY i.created_at DESC""",
-        (start, end),
+        common.utc_bounds(start, end),
     )
 
 
 def _ledger(start: str, end: str) -> list[dict]:
     out = []
     for r in _collected_rows(start, end):
+        invoice = r["source"] == "invoice"
         out.append(
             {
                 "raw": r["d"],
                 "date": (r["d"] or "")[5:10],
                 "client": r["company"] or r["client"],
-                "inv": f"#{r['inv_id']:04d}",
+                "inv": f"#{r['ref_id']:04d}" if invoice else f"BK-{r['ref_id']:04d}",
                 "service": r["title"],
                 "cents": r["cents"],
                 "amount": _usd(r["cents"]),
@@ -141,8 +145,8 @@ def _ledger(start: str, end: str) -> list[dict]:
                 "net": _usd(r["cents"]),
                 "status": "Paid",
                 "st": "paid",
-                "inv_id": r["inv_id"],
-                "act": "Receipt",
+                "inv_id": r["ref_id"] if invoice else None,
+                "act": "Receipt" if invoice else "",
             }
         )
     for r in _outstanding_rows(start, end):
@@ -174,13 +178,7 @@ def income(request: Request, range: str = "quarter"):
         range = "quarter"
     start, end = _range_bounds(range)
 
-    collected = db.one(
-        """SELECT COALESCE(SUM(amount_cents),0) AS cents, COUNT(*) AS n
-           FROM payments
-           WHERE date(created_at, 'localtime') >= ?
-             AND date(created_at, 'localtime') < ?""",
-        (start, end),
-    )
+    collected = common.collected_in_range(start, end)
     openv = common.open_invoice_balance()
     rows = _ledger(start, end)
 
