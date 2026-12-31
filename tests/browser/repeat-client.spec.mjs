@@ -49,7 +49,7 @@ test('The later listing visit opens its own prep task', async ({ page }, info) =
   await expect(later).toContainText('property address, access or parking notes, on-site contact');
   const task = later.getByRole('link', { name: /Open prep task/ });
   const href = await task.getAttribute('href');
-  expect(href).toMatch(/^\/admin\/tasks#task-\d+$/);
+  expect(href).toMatch(/^\/admin\/tasks\?project_id=\d+#task-\d+$/);
   expect(href).not.toBe(await first.getAttribute('href'));
   await task.press('Enter');
   await expect(page.locator(href.slice(href.indexOf('#')))).toContainText('Confirm property access');
@@ -97,4 +97,39 @@ test('Client activity opens the originating session and returns to the feed', as
   await page.goBack();
   await expect(page).toHaveURL(/\/clients\/\d+#activity$/);
   await expect(session).toBeInViewport();
+});
+
+test('Keep a manual task with its project while completing and reopening it', async ({ page }, info) => {
+  await page.goto('/admin/login');
+  await page.getByLabel('Password', { exact: true }).fill('test-pw');
+  await page.getByRole('button', { name: 'Take the deck' }).click();
+  await expect(page).toHaveURL(/\/admin\/home$/);
+  const project = info.project.name === 'desktop' ? 1 : 2;
+  const board = '/admin/tasks?project_id=' + project;
+  const title = 'Check lockbox timing for ' + info.project.name;
+  await page.goto('/admin/studio/projects/' + project);
+  await page.getByRole('link', { name: /All tasks for this project/ }).press('Enter');
+  await expect(page).toHaveURL(board);
+  await expect(page.getByRole('heading', { name: /Tasks/ })).toContainText(info.project.name + ' Existing opportunity');
+  await page.getByRole('button', { name: 'Add task' }).press('Enter');
+  const field = page.getByRole('textbox', { name: 'Task title' });
+  await expect(field).toBeFocused();
+  await field.fill(title);
+  await expect(page.getByRole('combobox', { name: 'Session' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  const card = page.locator('form.tk-card').filter({ hasText: title });
+  await expect(page).toHaveURL(board);
+  await expect(card).toHaveCount(1);
+  await scan(page, info, 'project-task-board');
+  await card.getByRole('button', { name: 'Mark done' }).press('Enter');
+  await expect(page).toHaveURL(board);
+  await card.getByRole('button', { name: 'Reopen' }).press('Enter');
+  await expect(page).toHaveURL(board);
+  await expect(card.getByRole('button', { name: 'Mark done' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to project' }).click();
+  await expect(page).toHaveURL('/admin/studio/projects/' + project + '#job-heading');
+  await page.goto('/admin/tasks?project_id=' + (project === 1 ? 2 : 1));
+  await expect(card).toHaveCount(0);
+  await page.getByRole('link', { name: 'All tasks', exact: true }).click();
+  await expect(card).toHaveCount(1);
 });

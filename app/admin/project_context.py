@@ -171,14 +171,15 @@ def workspace(project, today: str, delivery) -> dict:
         key,
     )
     due = task["due_date"] if task else None
-    task_url = f"/admin/tasks#task-{task['id']}" if task else "/admin/tasks"
+    board_url = f"/admin/tasks?project_id={project['id']}"
+    task_url = f"{board_url}#task-{task['id']}" if task else board_url
     # Suggestions only. A client request never turns into a confirmed session.
     if task and due and due <= today:
         label, url = "Review overdue task" if due < today else "Review today’s task", task_url
     elif delivery and delivery["failed"]:
         label, url = "Review failed files", f"/admin/galleries/{delivery['gallery']['id']}"
     elif visits and visits[0]["prep_task"]:
-        label, url = "Review prep task", f"/admin/tasks#task-{visits[0]['prep_task']['id']}"
+        label, url = "Review prep task", f"{board_url}#task-{visits[0]['prep_task']['id']}"
     elif visits:
         label, url = "Review shot list", "#project-shots"
     elif task:
@@ -197,6 +198,7 @@ def workspace(project, today: str, delivery) -> dict:
         "briefs": briefs,
         "task": task,
         "task_url": task_url,
+        "board_url": board_url,
         "today": today,
         "action": {"label": label, "url": url},
     }

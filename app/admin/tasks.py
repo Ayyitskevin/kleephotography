@@ -4,10 +4,11 @@ import calendar as cal
 import datetime as dt
 import logging
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from .. import db, outreach, project_workflows, security
+from ..redirects import redirect_local
 from ..render import templates
 from . import home_schedule
 from . import studio as studio_mod
@@ -42,10 +43,12 @@ def _task_due_label(due: str | None, today: dt.date) -> tuple[str, bool]:
 
 
 @router.get("/tasks", response_class=HTMLResponse)
-def tasks_view(request: Request):
+def tasks_view(request: Request, project_id: int | None = Query(None, gt=0, lt=2**63)):
     """Today, later/undated and completed work. Prospect tasks link to their
     explicit outcome controls so generic toggles cannot erase their history."""
     today = studio_mod._today()
+    project = get_project(project_id) if project_id is not None else None
+    scope = (project_id, project_id)
 
     def card(r) -> dict:
         label, urgent = _task_due_label(r["due_date"], today)
@@ -67,11 +70,13 @@ def tasks_view(request: Request):
            FROM tasks t LEFT JOIN project_workflow_steps ws ON ws.task_id=t.id
            LEFT JOIN projects p ON p.id=t.project_id
            LEFT JOIN prospects pr ON pr.id=t.prospect_id
-           WHERE t.done=0 AND t.canceled_at IS NULL
-           ORDER BY (t.due_date IS NULL), t.due_date ASC, t.id DESC"""
+           WHERE t.done=0 AND t.canceled_at IS NULL AND (? IS NULL OR t.project_id=?)
+           ORDER BY (t.due_date IS NULL), t.due_date ASC, t.id DESC""",
+        scope,
     )
     today_iso = today.isoformat()
-    held = outreach.held_ids(outreach.read_index(today_iso))
+    # Prospect actions cannot have a project ID. Keep the studio-wide hold index off a job view.
+    held = set() if project else outreach.held_ids(outreach.read_index(today_iso))
     held_count = 0
     today_col, week_col = [], []
     for r in open_rows:
@@ -90,7 +95,9 @@ def tasks_view(request: Request):
            FROM tasks t LEFT JOIN project_workflow_steps ws ON ws.task_id=t.id
            LEFT JOIN projects p ON p.id=t.project_id
            LEFT JOIN prospects pr ON pr.id=t.prospect_id
-           WHERE t.done=1 AND t.canceled_at IS NULL ORDER BY t.done_at DESC LIMIT 12"""
+           WHERE t.done=1 AND t.canceled_at IS NULL AND (? IS NULL OR t.project_id=?)
+           ORDER BY t.done_at DESC, t.id DESC LIMIT 12""",
+        scope,
     )
     done_col = []
     for r in done_rows:
@@ -101,8 +108,9 @@ def tasks_view(request: Request):
 
     week_ago = (today - dt.timedelta(days=7)).isoformat()
     done_week = db.one(
-        "SELECT COUNT(*) n FROM tasks WHERE done=1 AND canceled_at IS NULL AND done_at >= ?",
-        (week_ago,),
+        """SELECT COUNT(*) n FROM tasks WHERE done=1 AND canceled_at IS NULL AND done_at >= ?
+             AND (? IS NULL OR project_id=?)""",
+        (week_ago, *scope),
     )["n"]
 
     columns = [
@@ -110,9 +118,13 @@ def tasks_view(request: Request):
         {"key": "week", "label": "Later / undated", "dot": "#EDB23C", "tasks": week_col},
         {"key": "done", "label": "Done", "dot": "#2f7d57", "tasks": done_col},
     ]
-    projects = db.all_(
-        """SELECT id, title FROM projects WHERE status != 'archived'
+    projects = (
+        []
+        if project
+        else db.all_(
+            """SELECT id, title FROM projects WHERE status != 'archived'
            ORDER BY title"""
+        )
     )
     return templates.TemplateResponse(
         request,
@@ -123,53 +135,81 @@ def tasks_view(request: Request):
             "held_count": held_count,
             "done_week": done_week,
             "projects": projects,
+            "project": project,
         },
     )
 
 
+def _task_board(project_id):
+    return redirect_local(f"/admin/tasks?project_id={project_id}" if project_id else "/admin/tasks")
+
+
 @router.post("/tasks")
-def task_create(title: str = Form(...), due_date: str = Form(""), project_id: str = Form("")):
+def task_create(
+    title: str = Form(...),
+    due_date: str = Form(""),
+    project_id: int | None = Form(None, gt=0, lt=2**63),
+    board_project_id: int | None = Form(None, gt=0, lt=2**63),
+):
     title = title.strip()
     if not title:
         raise HTTPException(status_code=400, detail="title required")
     due = due_date.strip() or None
-    pid = int(project_id) if project_id.strip() else None
-    if pid is not None and not db.one("SELECT 1 FROM projects WHERE id=?", (pid,)):
-        raise HTTPException(status_code=400, detail="bad project")
-    db.run("INSERT INTO tasks (title, due_date, project_id) VALUES (?, ?, ?)", (title, due, pid))
+    if board_project_id is not None and project_id not in (None, board_project_id):
+        raise HTTPException(409, "The project changed. Open its task board again.")
+    pid = board_project_id or project_id
+    with db.tx() as con:
+        if pid is not None:
+            project = con.execute("SELECT status FROM projects WHERE id=?", (pid,)).fetchone()
+            if not project:
+                raise HTTPException(status_code=400, detail="bad project")
+            if board_project_id and project["status"] == "archived":
+                raise HTTPException(409, "This project is archived.")
+        con.execute(
+            "INSERT INTO tasks (title, due_date, project_id) VALUES (?, ?, ?)", (title, due, pid)
+        )
     log.info("task created: %s (due %s, project %s)", title, due, pid)
-    return RedirectResponse("/admin/tasks", status_code=303)
+    return _task_board(board_project_id)
 
 
-@router.post("/tasks/{task_id}/toggle")
-def task_toggle(task_id: int):
-    t = db.get_or_404(
-        "SELECT done, prospect_id FROM tasks WHERE id=?", (task_id,), detail="no such task"
-    )
+def _board_task(con, task_id, board_project_id):
+    # Check ownership inside the same transaction as the action. A task might
+    # have been removed or moved between loading the board and submitting it.
+    t = con.execute(
+        "SELECT done, prospect_id, project_id FROM tasks WHERE id=? AND canceled_at IS NULL",
+        (task_id,),
+    ).fetchone()
+    if not t:
+        raise HTTPException(404, "no such task")
     if t["prospect_id"] is not None:
         raise HTTPException(
             status_code=409,
             detail="Open the prospect to complete, reschedule or cancel this follow-up.",
         )
-    if t["done"]:
-        db.run("UPDATE tasks SET done=0, done_at=NULL WHERE id=?", (task_id,))
-    else:
-        db.run("UPDATE tasks SET done=1, done_at=datetime('now') WHERE id=?", (task_id,))
+    if board_project_id is not None and t["project_id"] != board_project_id:
+        raise HTTPException(409, "This task no longer belongs to this project.")
+    return t
+
+
+@router.post("/tasks/{task_id}/toggle")
+def task_toggle(task_id: int, board_project_id: int | None = Form(None, gt=0, lt=2**63)):
+    with db.tx() as con:
+        t = _board_task(con, task_id, board_project_id)
+        if t["done"]:
+            con.execute("UPDATE tasks SET done=0, done_at=NULL WHERE id=?", (task_id,))
+        else:
+            con.execute("UPDATE tasks SET done=1, done_at=datetime('now') WHERE id=?", (task_id,))
     log.info("task %s toggled -> done=%s", task_id, 0 if t["done"] else 1)
-    return RedirectResponse("/admin/tasks", status_code=303)
+    return _task_board(board_project_id)
 
 
 @router.post("/tasks/{task_id}/delete")
-def task_delete(task_id: int):
-    t = db.get_or_404("SELECT prospect_id FROM tasks WHERE id=?", (task_id,), detail="no such task")
-    if t["prospect_id"] is not None:
-        raise HTTPException(
-            status_code=409,
-            detail="Open the prospect to cancel this follow-up and keep its history.",
-        )
-    db.run("DELETE FROM tasks WHERE id=?", (task_id,))
+def task_delete(task_id: int, board_project_id: int | None = Form(None, gt=0, lt=2**63)):
+    with db.tx() as con:
+        _board_task(con, task_id, board_project_id)
+        con.execute("DELETE FROM tasks WHERE id=?", (task_id,))
     log.info("task %s deleted", task_id)
-    return RedirectResponse("/admin/tasks", status_code=303)
+    return _task_board(board_project_id)
 
 
 # ---- Calendar (project dates, confirmed bookings and invoice deadlines) -----
