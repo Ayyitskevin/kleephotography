@@ -124,6 +124,20 @@ def run(*, check=False):
                         ),
                     )
 
+                    # This is a recorded attempt only. No mail integration is enabled.
+                    gallery_id = db.run(
+                        """INSERT INTO galleries (slug, title, pin, project_id, client_id)
+                           VALUES (?, 'Second visit', '', ?, ?)""",
+                        (f"{viewport}-additional", project_id, client_id),
+                    )
+                    db.run(
+                        """INSERT INTO gallery_mail_attempts
+                           (submission_id, gallery_id, project_id, client_id, kind, outcome, started_at)
+                           VALUES (lower(hex(randomblob(16))), ?, ?, ?, 'proofing', 'unknown',
+                                   '2037-04-15 01:00:00')""",
+                        (gallery_id, project_id, client_id),
+                    )
+
                     for instant in ("2099-05-08 14:00:00", "2099-05-08 23:00:00"):
                         db.run(
                             """INSERT INTO bookings

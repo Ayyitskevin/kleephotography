@@ -14,10 +14,8 @@
     <details open>
       <summary>Email attempts · {{ row.history | length }}</summary>
       <ol>{% for item in row.history %}
-        <li>{{ item.started_at | localtime }} · {{ item.kind | title }} ·
-          {% if item.outcome == 'accepted' %}Accepted by mail server
-          {% elif item.outcome == 'rejected' %}Rejected by mail server
-          {% else %}Outcome unknown. Check sent mail before resending.{% endif %}
+        <li id="gallery-email-{{ item.id }}" tabindex="-1" style="scroll-margin-top: 7rem">
+          {{ item.started_at | localtime("%b %-d, %Y · %-I:%M %p %Z") }} · {{ item.kind | title }} · {{ item.label }}
         </li>
       {% endfor %}</ol>
     </details>
