@@ -16,7 +16,14 @@
       {% if value %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endif %}
     {% endfor %}
   </dl>
-  {% if specialty == 're' and not b.venue_address and not b.past %}<p>Property address missing</p>{% endif %}
+  {% if not b.past %}
+    {% if b.missing_intake %}
+      <p>Not recorded for this visit · {{ b.missing_intake | join(", ") }}</p>
+    {% endif %}
+    {% if b.prep_task %}
+      <p><a href="/admin/tasks#task-{{ b.prep_task.id }}">Open prep task{% if b.prep_task.due_date %} · due {{ b.prep_task.due_date }}{% endif %}</a></p>
+    {% endif %}
+  {% endif %}
 {% endmacro %}
 
 {% set w = workspace %}
@@ -33,7 +40,10 @@
           <span class="sr-mono">{{ "In progress" if b.started else "Confirmed" }}</span>
           {{ visit(b) }}
         {% else %}
-          <details><summary>{{ b.event_name }} · {{ b.start_utc | localtime }}</summary>{{ visit(b) }}</details>
+          <details>
+            <summary>{{ b.event_name }} · {{ b.start_utc | localtime }}{% if b.missing_intake %} · Check listing details{% endif %}{% if b.prep_task %} · Prep task open{% endif %}</summary>
+            {{ visit(b) }}
+          </details>
         {% endif %}
       {% else %}
         <p class="muted">No upcoming confirmed booking</p>

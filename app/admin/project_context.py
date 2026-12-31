@@ -1,6 +1,8 @@
 """Read-only preparation for the admin project page. Never infer links from contact details."""
 
-from .. import db
+from contextlib import closing
+
+from .. import db, project_workflows
 
 
 def client_projects(client_id: int, *, active_only: bool = False):
@@ -24,23 +26,47 @@ def client_projects(client_id: int, *, active_only: bool = False):
     )
 
 
+def _missing_intake(booking):
+    if not booking["slug"].startswith("re-"):
+        return []
+    fields = (
+        ("venue_address", "property address"),
+        ("parking_notes", "access or parking notes"),
+        ("onsite_contact", "on-site contact"),
+    )
+    return [label for key, label in fields if not (booking[key] or "").strip()]
+
+
 def workspace(project, today: str, delivery) -> dict:
     key = (project["id"], project["client_id"])
     # A legacy booking can have a project link without a separate client
     # stamp. Keep that explicit link but exclude conflicting client stamps.
-    bookings = db.all_(
-        """SELECT b.id, b.start_utc, b.end_utc, b.venue_address, b.dish_count,
-                  b.onsite_contact, b.parking_notes, b.style_refs, b.notes,
-                  e.name AS event_name, e.slug,
-                  b.end_utc <= datetime('now') AS past,
-                  b.start_utc <= datetime('now') AS started
-           FROM bookings b JOIN event_types e ON e.id=b.event_type_id
-           WHERE b.project_id=? AND (b.client_id IS NULL OR b.client_id=?)
-             AND b.status='confirmed'
-           ORDER BY b.start_utc, b.id""",
-        key,
-    )
-    visits = [row for row in bookings if not row["past"]]
+    with closing(db.connect()) as con:
+        con.execute("BEGIN")
+        bookings = con.execute(
+            """SELECT b.id, b.start_utc, b.end_utc, b.venue_address, b.dish_count,
+                      b.onsite_contact, b.parking_notes, b.style_refs, b.notes,
+                      e.name AS event_name, e.slug,
+                      b.end_utc <= datetime('now') AS past,
+                      b.start_utc <= datetime('now') AS started
+               FROM bookings b JOIN event_types e ON e.id=b.event_type_id
+               WHERE b.project_id=? AND (b.client_id IS NULL OR b.client_id=?)
+                 AND b.status='confirmed'
+               ORDER BY b.start_utc, b.id""",
+            key,
+        ).fetchall()
+        prep = project_workflows.open_prep_tasks(con, project["id"])
+        task = con.execute(
+            """SELECT id, title, due_date, COUNT(*) OVER() AS total FROM tasks
+               WHERE project_id=? AND done=0 AND canceled_at IS NULL
+               ORDER BY NULLIF(due_date,'') IS NULL, due_date, id DESC LIMIT 1""",
+            (project["id"],),
+        ).fetchone()
+    visits = [
+        {**row, "prep_task": prep.get(row["id"]), "missing_intake": _missing_intake(row)}
+        for row in bookings
+        if not row["past"]
+    ]
     previous = next((row for row in reversed(bookings) if row["past"]), None)
 
     # A conversion can be undone. Only show threads that still belong to this job.
@@ -57,12 +83,6 @@ def workspace(project, today: str, delivery) -> dict:
            ORDER BY COALESCE(m.created_at,i.created_at) DESC, i.id DESC""",
         key,
     )
-    task = db.one(
-        """SELECT id, title, due_date, COUNT(*) OVER() AS total FROM tasks
-           WHERE project_id=? AND done=0 AND canceled_at IS NULL
-           ORDER BY NULLIF(due_date,'') IS NULL, due_date, id DESC LIMIT 1""",
-        (project["id"],),
-    )
     due = task["due_date"] if task else None
     task_url = f"/admin/tasks#task-{task['id']}" if task else "/admin/tasks"
     # Suggestions only. A client request never turns into a confirmed session.
@@ -70,6 +90,8 @@ def workspace(project, today: str, delivery) -> dict:
         label, url = "Review overdue task" if due < today else "Review today’s task", task_url
     elif delivery and delivery["failed"]:
         label, url = "Review failed files", f"/admin/galleries/{delivery['gallery']['id']}"
+    elif visits and visits[0]["prep_task"]:
+        label, url = "Review prep task", f"/admin/tasks#task-{visits[0]['prep_task']['id']}"
     elif visits:
         label, url = "Review shot list", "#project-shots"
     elif task:

@@ -208,3 +208,51 @@ def test_final_gallery_preserves_visits_tasks_and_invitation(studio, monkeypatch
     db.run("UPDATE galleries SET client_id=NULL,project_id=NULL WHERE id=?", (gid,))
     assert ">View project</a>" not in s.web.get(url).text
     assert len(sent) == 3
+
+
+def test_workspace_maps_prep_to_the_current_booking_and_respects_manual_choices(studio):
+    s = studio
+    url = f"/admin/studio/projects/{s.a}"
+    day = visit(s)
+    evening = visit(s, start="2099-04-02 23:00:00")
+    assert save(s).status_code == 303
+    prep = {
+        r["visit_id"]: r["task_id"]
+        for r in db.all_(
+            "SELECT * FROM project_workflow_steps WHERE project_id=? AND step='prep'", (s.a,)
+        )
+    }
+    assert set(prep) == {day, evening}
+    db.run("UPDATE bookings SET status='cancelled' WHERE id=?", (day,))
+    moved = visit(s, start="2099-04-03 17:00:00", prior=day)
+    workflows.sweep()
+    before = [dict(r) for r in tasks(s)]
+    page = s.web.get(url)
+    workspace = page.context["workspace"]
+    assert [(v["id"], v["prep_task"]["id"]) for v in workspace["visits"]] == [
+        (evening, prep[evening]),
+        (moved, prep[day]),
+    ]
+    assert workspace["action"] == {
+        "label": "Review prep task",
+        "url": f"/admin/tasks#task-{prep[evening]}",
+    }
+    for tid in prep.values():
+        assert f'href="/admin/tasks#task-{tid}"' in page.text
+        assert f'id="task-{tid}"' in s.web.get("/admin/tasks").text
+    assert [dict(r) for r in tasks(s)] == before
+    db.run("UPDATE tasks SET done=1 WHERE id=?", (prep[evening],))
+    db.run("DELETE FROM tasks WHERE id=?", (prep[day],))
+    after = s.web.get(url).context["workspace"]
+    assert all(v["prep_task"] is None for v in after["visits"])
+    assert after["action"]["url"] == "#project-shots"
+
+
+def test_workspace_never_guesses_which_visit_owns_a_prep_task(studio):
+    s = studio
+    url = f"/admin/studio/projects/{s.a}"
+    root = visit(s)
+    assert save(s).status_code == 303
+    visit(s, start="2099-04-02 23:00:00", prior=root)
+    cards = s.web.get(url).context["workspace"]["visits"]
+    assert len(cards) == 2 and all(v["prep_task"] is None for v in cards)

@@ -69,11 +69,37 @@ def _visits(con, pid, since):
             SELECT l.visit,l.start_utc,b.id,b.reschedule_of
             FROM lineage l JOIN bookings b ON b.id=l.parent
         )
-        SELECT id, MIN(start_utc) AS start_utc FROM lineage
+        SELECT id, MIN(start_utc) AS start_utc, MIN(visit) AS booking_id FROM lineage
         WHERE parent IS NULL GROUP BY id HAVING COUNT(*)=1 ORDER BY start_utc,id
         """,
         (pid, since),
     ).fetchall()
+
+
+def open_prep_tasks(con, pid):
+    """Map a workflow's original visit ids to the current confirmed bookings.
+
+    Use the same chain, cut-off and ambiguity checks as the workflow planner.
+    Reading a workspace must never run a sync or recreate a skipped step.
+    """
+    rows = con.execute(
+        """SELECT s.visit_id, t.id, t.due_date, w.started_at
+               FROM project_workflow_steps s
+               JOIN project_workflows w ON w.project_id=s.project_id AND w.enabled=1
+               JOIN tasks t ON t.id=s.task_id AND t.project_id=s.project_id
+               WHERE s.project_id=? AND s.step='prep' AND s.withdrawn=0
+                 AND t.done=0 AND t.canceled_at IS NULL""",
+        (pid,),
+    ).fetchall()
+    if not rows:
+        return {}
+    by_root = {row["visit_id"]: row for row in rows}
+    since = rows[0]["started_at"]
+    return {
+        visit["booking_id"]: by_root[visit["id"]]
+        for visit in _visits(con, pid, since)
+        if visit["id"] in by_root
+    }
 
 
 def _plan(con, pid, options, since):
