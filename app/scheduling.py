@@ -21,7 +21,7 @@ import datetime as dt
 import logging
 from zoneinfo import ZoneInfo
 
-from . import config, db, gcal, jobs, security
+from . import booking_links, config, db, gcal, jobs, security
 
 log = logging.getLogger("mise.scheduling")
 
@@ -338,6 +338,7 @@ def book(
     referral: str | None = None,
     status: str = "confirmed",
     intake: dict | None = None,
+    invite: str = "",
 ) -> tuple[int, str, list[int]]:
     """Atomically claim a slot. Returns (booking_id, manage_token, job_ids).
 
@@ -463,6 +464,8 @@ def book(
                 ),
             )
         bid = cur.lastrowid
+        if invite and original is None:
+            booking_links.claim(con, invite, et["id"], email, bid)
         if intake:
             con.execute(
                 """UPDATE bookings SET venue_address=:venue_address, dish_count=:dish_count,
@@ -482,16 +485,18 @@ def book(
             )
             if released.rowcount != 1:
                 raise SlotTaken("original booking is no longer confirmed")
+            # The original confirmation job may still be waiting for recovery.
+            con.execute(
+                "UPDATE project_booking_invites SET booking_id=? WHERE booking_id=?",
+                (bid, original["id"]),
+            )
             if original["inquiry_id"]:
                 con.execute(
                     "UPDATE inquiries SET shoot_date=? WHERE id=?",
                     (day_local.isoformat(), original["inquiry_id"]),
                 )
             if original["project_id"]:
-                con.execute(
-                    "UPDATE projects SET shoot_date=? WHERE id=?",
-                    (day_local.isoformat(), original["project_id"]),
-                )
+                booking_links.refresh_date(con, original["project_id"], day_local.isoformat())
 
         job_ids = []
         if original is not None or status == "confirmed":
@@ -577,7 +582,8 @@ def cancel(token: str, reason: str = "") -> bool:
     try:
         con.execute("BEGIN IMMEDIATE")
         booking = con.execute(
-            "SELECT id FROM bookings WHERE token=? AND status='confirmed'", (token,)
+            "SELECT id,project_id,start_utc FROM bookings WHERE token=? AND status='confirmed'",
+            (token,),
         ).fetchone()
         if booking is None:
             con.execute("ROLLBACK")
@@ -602,6 +608,10 @@ def cancel(token: str, reason: str = "") -> bool:
         if cur.rowcount != 1:
             con.execute("ROLLBACK")
             return False
+        if booking["project_id"]:
+            booking_links.refresh_date(
+                con, booking["project_id"], None, cancelled_start=booking["start_utc"]
+            )
         con.execute("COMMIT")
         return True
     except Exception:

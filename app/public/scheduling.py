@@ -18,6 +18,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from .. import (
     alerts,
+    booking_links,
     booking_notify,
     config,
     db,
@@ -164,13 +165,27 @@ def book_index(request: Request):
     )
 
 
+def _booking_path(request, et):
+    # Keep the private path through all month/day/slot and HTMX transitions.
+    invite = request.path_params.get("invite")
+    if not invite:
+        return f"/book/{et['slug']}"
+    try:
+        booking_links.available(db.one, invite, et["id"])
+    except booking_links.LinkConflict as exc:
+        raise HTTPException(status_code=410, detail=str(exc)) from exc
+    return f"/book/{et['slug']}/invite/{invite}"
+
+
+@router.get("/book/{slug}/invite/{invite}", response_class=HTMLResponse)
 @router.get("/book/{slug}", response_class=HTMLResponse)
 def book_event(request: Request, slug: str):
     et = scheduling.event_by_slug(slug)
     if not et:
         raise HTTPException(status_code=404)
+    path = _booking_path(request, et)
     ctx = _picker_ctx(et, request)
-    ctx["form_action"] = f"/book/{slug}"
+    ctx["form_action"] = path
     # htmx picker swaps fetch just the card; plain GETs get the full page.
     # Same _picker_ctx either way — this is a rendering fork, never a logic one.
     if request.headers.get("hx-request") == "true":
@@ -178,6 +193,7 @@ def book_event(request: Request, slug: str):
     return templates.TemplateResponse(request, "public/book_event.html", ctx)
 
 
+@router.post("/book/{slug}/invite/{invite}", response_class=HTMLResponse)
 @router.post("/book/{slug}", response_class=HTMLResponse)
 def confirm_booking(
     request: Request,
@@ -202,6 +218,7 @@ def confirm_booking(
         raise HTTPException(status_code=404)
     if website.strip():  # honeypot — silently "succeed"
         return RedirectResponse("/book", status_code=303)
+    path = _booking_path(request, et)
     ip = security.client_ip(request)
     submitted = {
         "name": name,
@@ -227,7 +244,7 @@ def confirm_booking(
 
     def repicker(msg: str, code: int = 400, fields: tuple = ()):
         ctx = _picker_ctx(et, request, submitted_start=start, submitted_tz=tz)
-        ctx["form_action"] = f"/book/{slug}"
+        ctx["form_action"] = path
         ctx["error"] = msg
         ctx["error_fields"] = fields
         ctx["submitted"] = submitted
@@ -275,7 +292,10 @@ def confirm_booking(
             referral=referral,
             status="pending_payment" if fee else "confirmed",
             intake=intake,
+            invite=request.path_params.get("invite", ""),
         )
+    except booking_links.LinkConflict as exc:
+        return repicker(str(exc), 409, fields=("email",))
     except scheduling.CalendarUnavailable:
         return repicker(
             "Calendar sync is temporarily unavailable — please try again in a few minutes.",

@@ -15,8 +15,9 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from .. import audit, booking_notify, db, gcal, scheduling, security
+from .. import audit, booking_links, booking_notify, db, gcal, scheduling, security
 from ..render import templates
+from .lookups import get_project
 
 log = logging.getLogger("mise.admin.scheduling")
 router = APIRouter(prefix="/admin/scheduling", dependencies=[Depends(security.require_admin)])
@@ -595,6 +596,71 @@ def delete_event(event_id: int):
 # ── bookings list + admin cancel ─────────────────────────────────────────────
 
 
+def _schedule_page(request, project_id, link=None):
+    return templates.TemplateResponse(
+        request,
+        "admin/project_schedule.html",
+        {
+            "p": get_project(project_id),
+            "events": [e for e in scheduling.active_event_types() if e["creates_notion_session"]],
+            "pending": db.all_(
+                """SELECT i.id,e.name,i.expires_at FROM project_booking_invites i
+                 JOIN event_types e ON e.id=i.event_type_id
+                 WHERE i.project_id=? AND i.revoked_at IS NULL AND i.claimed_at IS NULL
+                 AND i.expires_at>datetime('now') ORDER BY i.id DESC""",
+                (project_id,),
+            ),
+            "link": link,
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/projects/{project_id}/schedule", response_class=HTMLResponse)
+def project_schedule(request: Request, project_id: int):
+    return _schedule_page(request, project_id)
+
+
+@router.post("/projects/{project_id}/schedule", response_class=HTMLResponse)
+def issue_schedule(request: Request, project_id: int, event_type_id: int = Form(...)):
+    try:
+        link = booking_links.issue(project_id, event_type_id)
+    except booking_links.LinkConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _schedule_page(request, project_id, link)
+
+
+@router.post("/projects/{project_id}/revoke/{invite_id}")
+def revoke_schedule(project_id: int, invite_id: int):
+    try:
+        booking_links.revoke(project_id, invite_id)
+    except booking_links.LinkConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return RedirectResponse(f"/admin/scheduling/projects/{project_id}/schedule", status_code=303)
+
+
+@router.get("/booking/{booking_id}/link", response_class=HTMLResponse)
+def link_booking_form(request: Request, booking_id: int):
+    try:
+        context = booking_links.review(booking_id)
+    except booking_links.LinkConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return templates.TemplateResponse(request, "admin/booking_link.html", context)
+
+
+@router.post("/booking/{booking_id}/link")
+def link_booking(booking_id: int, choice: str = Form(...), review_key: str = Form(...)):
+    try:
+        pid = booking_links.link(booking_id, choice=choice, review_key=review_key)
+    except booking_links.LinkConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if pid:
+        booking_notify.sync_project_session(booking_id)
+    return RedirectResponse(
+        f"/admin/studio/projects/{pid}" if pid else "/admin/scheduling/bookings", status_code=303
+    )
+
+
 @router.get("/bookings", response_class=HTMLResponse)
 def bookings(request: Request, past_offset: int = 0):
     upcoming = db.all_("""SELECT b.*, e.name AS event_name FROM bookings b
@@ -620,6 +686,9 @@ def bookings(request: Request, past_offset: int = 0):
         request,
         "admin/scheduling_bookings.html",
         {
+            "unlinked": db.all_("""SELECT id,name,start_utc,venue_address FROM bookings
+                 WHERE status='confirmed' AND client_id IS NULL AND project_id IS NULL
+                 ORDER BY start_utc DESC,id DESC"""),
             "upcoming": upcoming,
             "past": past,
             "past_total": past_total,
