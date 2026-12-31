@@ -3,8 +3,7 @@
 Each test publishes a project through the admin route, unlocks it with the PIN
 the publish minted, and reads the page a client would see. The rule under test
 is emphasis only: one amber primary, outstanding sections first, finished
-documents collapsed to a line that still links to them — and nothing hidden,
-disabled, recomputed or written along the way.
+documents still linked, and no changes to the underlying documents.
 """
 
 import secrets
@@ -13,7 +12,7 @@ from html.parser import HTMLParser
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db
+from app import config, db, ratelimit
 from app.main import app
 from tests.workspace_rows import ROWS
 
@@ -29,10 +28,17 @@ KIND_OF = {"p1": "proposal", "c1": "contract", "i1": "invoice", "g1": "gallery"}
 
 @pytest.fixture(autouse=True)
 def _reset_rate_limiter():
-    from app import ratelimit
-
     ratelimit._hits.clear()
     yield
+
+
+@pytest.fixture(scope="module", autouse=True)
+def workspace_db(tmp_path_factory):
+    # These pages seed many open invoices that otherwise crowd out Home's six-row strip.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(config, "DB_PATH", tmp_path_factory.mktemp("workspace") / "mise.db")
+        db.migrate()
+        yield
 
 
 @pytest.fixture
@@ -249,15 +255,69 @@ def test_later_steps_stay_linked_while_an_earlier_one_is_outstanding(client):
     assert page.headings() == ["Agreement", "Invoice", "Gallery", "Proposal"]
 
 
-# T6 — amounts are the stored cents, never a figure recomputed for the page.
+# T6 — the next installment and the whole outstanding balance can differ.
 @pytest.mark.integration
-def test_amounts_are_the_stored_cents(client):
-    pid, _ = _seed(proposal="sent", invoice=("deposit_paid", 150000, 50000))
-    html = _open(client, pid)
-    assert "$1234.56" in html  # proposal total_cents
-    assert "$1500.00" in html  # invoice total_cents
-    assert "$1000.00" not in html  # the outstanding balance is pay.py's, not this page's
-    assert "$500.00" not in html
+@pytest.mark.parametrize(
+    ("invoice", "receipts", "total", "received", "outstanding", "next_payment"),
+    [
+        (("sent", 200000, 50000), [], "2000.00", "0.00", "2000.00", "$500.00 (deposit)"),
+        (
+            ("deposit_paid", 200000, 50000),
+            [("deposit", 50000)],
+            "2000.00",
+            "500.00",
+            "1500.00",
+            "$1500.00 (balance)",
+        ),
+        (("viewed", 10001, 0), [], "100.01", "0.00", "100.01", "$100.01 (full)"),
+        (
+            ("paid", 10001, 5000),
+            [("deposit", 5000), ("balance", 5001)],
+            "100.01",
+            "100.01",
+            "0.00",
+            "None",
+        ),
+        (("sent", 0, 0), [], "0.00", "0.00", "0.00", "None"),
+        (("deposit_paid", 1, 1), [("deposit", 1)], "0.01", "0.01", "0.00", "None"),
+        (("paid", 150000, 0), [], "1500.00", None, "0.00", "None"),
+        (("deposit_paid", 150000, 50000), [], "1500.00", None, "1000.00", "$1000.00 (balance)"),
+    ],
+    ids=[
+        "deposit-requested",
+        "offline-deposit",
+        "no-deposit",
+        "settled",
+        "zero",
+        "covered",
+        "paid-status-only",
+        "deposit-status-only",
+    ],
+)
+def test_invoice_amounts(client, invoice, receipts, total, received, outstanding, next_payment):
+    pid, slugs = _seed(proposal="sent", invoice=invoice)
+    iid = db.one("SELECT id FROM invoices WHERE project_id=?", (pid,))["id"]
+    try:
+        for kind, cents in receipts:  # Offline receipts have no Stripe IDs.
+            db.run(
+                "INSERT INTO payments (invoice_id, kind, amount_cents) VALUES (?,?,?)",
+                (iid, kind, cents),
+            )
+        page = _Page(_open(client, pid))
+        assert "$1234.56" in page.link_text(_href(slugs, "p1"))
+        summaries = [s for s in page.span_texts("ws-card-meta") if "Invoice total" in s]
+        assert len(summaries) == 1
+        summary = summaries[0]
+        assert f"Invoice total ${total}" in summary
+        if received is None:
+            assert "Received" not in summary
+        else:
+            assert f"Received ${received}" in summary
+        assert f"Outstanding ${outstanding}" in summary
+        assert f"Next payment: {next_payment}" in summary
+        assert ("due 2026-12-01" in summary) == (next_payment != "None")
+    finally:
+        db.run("DELETE FROM payments WHERE invoice_id=?", (iid,))
 
 
 # T7 — the PIN gate and the published switch are unchanged.

@@ -59,16 +59,28 @@
   <section class="ws-section">
     <h2>Invoice</h2>
     {% for d in invoices %}
+    {% set amount, payment_kind = step.payments[d.slug] %}
+    {% set summary %}
+      <span class="ws-card-meta">
+        Invoice total ${{ d.total_cents|usd }}
+        {% if d.received_cents is not none or d.status in ('sent', 'viewed') %}
+          · Received ${{ (d.received_cents or 0)|usd }}
+        {% endif %}<br>
+        Outstanding ${{ d.outstanding_cents|usd }} · Next payment:
+        {% if amount > 0 %}${{ amount|usd }} ({{ payment_kind }}){% if d.due_date %} · due {{ d.due_date }}{% endif %}
+        {% else %}None{% endif %}
+      </span>
+    {% endset %}
     {% if step.states.invoice[d.slug] == 'outstanding' %}
     <a class="ws-card" href="/i/{{ d.slug }}">
       {{ card_title('invoice', d.slug, d.title, 'Review invoice') }}
-      <span class="ws-card-meta">${{ d.total_cents|usd }}
-        {% if d.due_date %}· due {{ d.due_date }}{% endif %}</span>
+      {{ summary }}
       <span class="kind-badge kind-invoice">Payment due</span>
     </a>
     {% else %}
     {# done = nothing owed (pay.next_payment); only a paid invoice says Paid #}
-    <p><a class="sr-mono" href="/i/{{ d.slug }}">{{ d.title }} · {{ 'Paid' if d.status == 'paid' else 'Nothing due' }}</a></p>
+    <p><a class="sr-mono" href="/i/{{ d.slug }}">{{ d.title }} · {{ 'Paid' if d.status == 'paid' else 'Nothing due' }}</a><br>
+      {{ summary }}</p>
     {% endif %}
     {% endfor %}
   </section>
