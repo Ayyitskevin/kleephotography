@@ -1,0 +1,11 @@
+{% macro visit_summary(job) %}
+  <div class="muted">
+    {% if job.visit_count %}
+      <strong>{{ 'In progress' if job.in_progress else 'Next confirmed visit' }}</strong>
+      · {{ job.next_visit | localtime("%b %-d, %Y · %-I:%M %p %Z") }}
+      {% if job.visit_count > 1 %} · {{ job.visit_count - 1 }} more confirmed{% endif %}
+    {% else %}
+      No upcoming confirmed booking{% if job.shoot_date %} · Project date {{ job.shoot_date }}{% endif %}
+    {% endif %}
+  </div>
+{% endmacro %}

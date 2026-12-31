@@ -30,7 +30,7 @@ from ..safe_path import path_within
 from ..sales import inquiries, rules
 from . import closeout, common, studio_context
 from .lookups import PROJECT_STATUSES, get_client, get_project
-from .project_context import workspace
+from .project_context import client_projects, workspace
 from .studio_context import _studio_context
 
 # Re-exported for tests that import the helper from this module.
@@ -204,9 +204,7 @@ def inquiry_to_quote(
 @router.get("/clients/{client_id}", response_class=HTMLResponse)
 def client_detail(request: Request, client_id: int):
     c = get_client(client_id)
-    projects = db.all_(
-        "SELECT * FROM projects WHERE client_id=? ORDER BY created_at DESC", (client_id,)
-    )
+    projects = client_projects(client_id)
     portal = db.one("SELECT * FROM portals WHERE client_id=?", (client_id,))
     galleries = db.all_(
         """SELECT g.id, g.title, g.published, g.slug,
@@ -575,12 +573,7 @@ def _client_key(c):
 @router.get("/clients/{client_id}/projects/new", response_class=HTMLResponse)
 def new_project(request: Request, client_id: int):
     c = get_client(client_id)
-    active = db.all_(
-        """SELECT id,title,status,shoot_date FROM projects
-                    WHERE client_id=? AND status NOT IN ('archived','project_closed')
-                    ORDER BY created_at DESC,id DESC""",
-        (client_id,),
-    )
+    active = client_projects(client_id, active_only=True)
     return templates.TemplateResponse(
         request,
         "admin/new_project.html",
