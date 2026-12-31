@@ -1,0 +1,77 @@
+{% macro visit(b) %}
+  {% set specialty = b.slug.split('-')[0] %}
+  <p><strong>{{ b.event_name }}</strong><br>
+    {{ b.start_utc | localtime("%a %b %-d, %Y") }}<br>
+    {{ b.start_utc | localtime("%-I:%M %p %Z") }} –
+    {% if (b.start_utc | localtime("%F")) != (b.end_utc | localtime("%F")) %}{{ b.end_utc | localtime("%b %-d, %Y") }} · {% endif %}
+    {{ b.end_utc | localtime("%-I:%M %p %Z") }}</p>
+  <dl>
+    {% for label,value in [
+      ("Property address" if specialty == "re" else "Location", b.venue_address),
+      ({"re":"Size & rooms","pl":"People","fb":"Dishes / setups"}.get(specialty,"Scope"), b.dish_count),
+      ("On-site contact", b.onsite_contact),
+      ("Access & parking", b.parking_notes),
+      ("References", b.style_refs),
+      ("Notes", b.notes)] %}
+      {% if value %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endif %}
+    {% endfor %}
+  </dl>
+  {% if specialty == 're' and not b.venue_address and not b.past %}<p>Property address missing</p>{% endif %}
+{% endmacro %}
+
+{% set w = workspace %}
+<section class="panel sr-job" aria-labelledby="job-heading">
+  <div class="panel-head">
+    <h2 id="job-heading">Project workspace</h2>
+    <a class="sr-btn sr-btn--sm" href="{{ w.action.url }}">{{ w.action.label }} &rarr;</a>
+  </div>
+  <div class="sr-job-grid">
+    <div>
+      <h3>Schedule</h3>
+      {% for b in w.visits %}
+        {% if loop.first %}
+          <span class="sr-mono">{{ "In progress" if b.started else "Confirmed" }}</span>
+          {{ visit(b) }}
+        {% else %}
+          <details><summary>{{ b.event_name }} · {{ b.start_utc | localtime }}</summary>{{ visit(b) }}</details>
+        {% endif %}
+      {% else %}
+        <p class="muted">No upcoming confirmed booking</p>
+      {% endfor %}
+      {% if w.previous %}
+        <details><summary>Last booking · {{ w.previous.start_utc | localtime("%b %-d, %Y") }}</summary>{{ visit(w.previous) }}</details>
+      {% endif %}
+      <a href="/admin/scheduling/bookings">Bookings &rarr;</a>
+    </div>
+    <div>
+      <h3>Client brief</h3>
+      {% for i in w.briefs %}
+        {% if i.service %}<p><strong>{{ i.service }}</strong></p>{% endif %}
+        {% if i.shoot_date %}<p>Requested date · {{ i.shoot_date }}</p>{% endif %}
+        {% if i.message %}<p class="sr-job-copy">{{ i.message | truncate(240) }}</p>{% endif %}
+        {% if i.last_at and (i.direction != "in" or i.body != i.message) %}
+          <span class="sr-mono">{{ "You" if i.direction == "out" else "Client" }} · {{ i.channel }} · {{ i.last_at | localtime }}</span>
+          <p class="sr-job-copy">{{ i.body | truncate(160) }}</p>
+        {% endif %}
+        <a href="/admin/inbox?tab=archived&amp;sel={{ i.id }}">Open conversation &rarr;</a>
+      {% else %}
+        <p class="muted">No linked inquiry</p>
+      {% endfor %}
+    </div>
+    <div>
+      <h3>Open tasks{% if w.task %} · {{ w.task.total }}{% endif %}</h3>
+      {% if w.task %}
+        <p><a href="{{ w.task_url }}">{{ w.task.title }}</a></p>
+        {% set due = w.task.due_date %}
+        {% if due %}
+          <p>{{ "Overdue" if due < w.today else ("Today" if due == w.today else "Due") }} · {{ due }}</p>
+        {% else %}<p class="muted">No due date</p>{% endif %}
+      {% else %}
+        <p class="muted">No open project tasks</p>
+      {% endif %}
+      <p><a href="/admin/tasks">Task board &rarr;</a></p>
+      <p><a href="#project-shots">Shot list · {{ shots|length }}</a></p>
+      {% if delivery %}<a href="/admin/galleries/{{ delivery.gallery.id }}">Gallery · {{ delivery.ready }}/{{ delivery.total }} processed</a>{% endif %}
+    </div>
+  </div>
+</section>
