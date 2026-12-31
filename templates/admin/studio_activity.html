@@ -161,6 +161,7 @@
         <a href="/admin/galleries/{{ w.gallery_id }}" title="Open the gallery admin to re-fire the Proofing prompt email">
           <span class="upcoming-when">&#9829; nudge?</span>
           <strong>{{ w.project_title }}</strong>
+          {% if w.gallery_title != w.project_title %}<span>{{ w.gallery_title }}</span>{% endif %}
           <span class="muted">{{ w.client_name }}{% if w.company %} · {{ w.company }}{% endif %}</span>
           <span class="muted">{{ w.n_chapters }} chapter{{ "s" if w.n_chapters != 1 }}
             · {{ w.remaining }} pick{{ "s" if w.remaining != 1 }} remaining</span>
