@@ -30,7 +30,13 @@ from ..safe_path import path_within
 from ..sales import inquiries, rules
 from . import closeout, common, studio_context
 from .lookups import PROJECT_STATUSES, get_client, get_project
-from .project_context import STAGE_LABELS, client_projects, project_events, workspace
+from .project_context import (
+    STAGE_LABELS,
+    client_projects,
+    gallery_activity,
+    project_events,
+    workspace,
+)
 from .studio_context import _studio_context
 
 # Re-exported for tests that import the helper from this module.
@@ -763,8 +769,14 @@ def project_detail(request: Request, project_id: int):
         "WHERE h.project_id=? AND h.client_id=? ORDER BY h.created_at DESC,h.prospect_id",
         (project_id, p["client_id"]),
     )
+    gallery_events, other_emails = gallery_activity(history, emails)
     timeline = _build_timeline(
-        proposals, contracts, invoices, payments, emails, extra=project_events(p, sources)
+        proposals,
+        contracts,
+        invoices,
+        payments,
+        other_emails,
+        extra=project_events(p, sources) + gallery_events,
     )
     # Testimonial requests raised for this project, with the published state of
     # any quote the client has submitted (so the admin sees pending vs. live).

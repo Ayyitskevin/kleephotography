@@ -91,6 +91,19 @@ Today all three templates write `doc_kind='other'` to `emails_log`. A historical
 
 For new sends, propose one attempt record per explicit submission with a unique submission ID, gallery and project IDs at send time, validated template kind, timestamps, outcome and optional email-log reference. Record the attempt before calling the mailer. Keep network I/O outside the transaction. On return, save the outcome and corresponding successful log entry together. Distinguish accepted by mail server, known failure and unknown outcome. An interrupted attempt stays uncertain. Duplicate submits must not send again. A deliberate resend needs a new confirmation. Store no message bodies, PINs or private links in the new record.
 
+#### Reading gallery attempts in project activity
+
+Project Activity shows the recorded outcome for every verified gallery
+attempt, including a rejected message or an uncertain send. **View attempt**
+opens the matching entry in Gallery delivery history. The entry there shows
+the start time. Activity uses the finish time when known, otherwise the start.
+Uncertain outcomes require checking sent mail before any manual retry.
+
+An accepted attempt replaces its matching generic email entry in Activity
+only when the receipt and gallery IDs agree. The original log stays in Email
+activity. A subject line is never evidence of which template was used. Server
+acceptance alone establishes neither receipt nor client approval.
+
 ### 4. Give repeat clients a clean start
 
 Offer **New project for this client** from the completed project and the client page. Prefill only the verified client ID, show the client name and active projects, and require a fresh nonblank title. Reuse `create_project`. Save a unique form submission ID and resulting project ID with the new project in one transaction. An exact retry opens that project. Reject reuse with changed inputs. Two deliberate submissions can share a title. Cancel leaves no draft.

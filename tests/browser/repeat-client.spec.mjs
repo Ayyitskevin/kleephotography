@@ -54,3 +54,26 @@ test('The later listing visit opens its own prep task', async ({ page }, info) =
   await task.press('Enter');
   await expect(page.locator(href.slice(href.indexOf('#')))).toContainText('Confirm property access');
 });
+
+test('From project activity, inspect the exact gallery attempt without retrying it', async ({ page }, info) => {
+  await page.goto('/admin/login');
+  await page.getByLabel('Password', { exact: true }).fill('test-pw');
+  await page.getByRole('button', { name: 'Take the deck' }).click();
+  await expect(page).toHaveURL(/\/admin\/home$/);
+  const project = info.project.name === 'desktop' ? 1 : 2;
+  const writes = [];
+  page.on('request', request => {
+    if (request.method() === 'POST') writes.push(request.url());
+  });
+  await page.goto('/admin/studio/projects/' + project);
+  const entry = page.locator('.timeline-gallery');
+  await expect(entry).toHaveCount(1);
+  await expect(entry).toContainText('Proofing email · Second visit · Outcome unknown');
+  await entry.getByRole('link', { name: 'View attempt' }).press('Enter');
+  await expect(page).toHaveURL(/#gallery-email-\d+$/);
+  const target = page.locator('li:target');
+  await expect(target).toBeInViewport();
+  await expect(target).toContainText('Apr 14, 2037 · 9:00 PM EDT');
+  await expect(target).toContainText('Check sent mail before resending.');
+  expect(writes).toEqual([]);
+});

@@ -141,3 +141,62 @@ def test_final_send_offers_the_next_real_action(gallery):
     db.run("UPDATE bookings SET start_utc='2020-06-10',end_utc='2020-06-11' WHERE id=?", (bid,))
     assert "Review task" in s.web.get(s.gallery_url).text
     assert len(s.sent) == 1
+
+
+def test_project_activity_uses_one_verified_event_per_attempt_and_no_subject_guessing(gallery):
+    s = gallery
+    assert submit(s, data(s, "proofing")).status_code == 303
+    assert submit(s, data(s, "final")).status_code == 303
+    db.run("""UPDATE gallery_mail_attempts SET started_at='2034-02-01 01:00:00',
+              finished_at='2034-02-01 01:01:00'""")
+    db.run(
+        """INSERT INTO emails_log(project_id,doc_id,doc_kind,to_email,subject,created_at)
+              VALUES (?,?,'other','agent@example.test','Final edits delivered','2034-02-01 00:02:00')""",
+        (s.a, s.gid),
+    )
+    before = len(s.sent)
+    page = s.web.get(s.workspace)
+    newest, proof, older = page.context["timeline"]
+    assert newest["kind"] == proof["kind"] == "gallery"
+    assert newest["text"] == "Final email · Daylight set · Accepted by mail server"
+    assert proof["text"] == "Proofing email · Daylight set · Accepted by mail server"
+    assert proof["ts"] == "2034-02-01 01:01:00"
+    assert proof["url"] != newest["url"]
+    for event in (newest, proof):
+        assert f'id="{event["url"][1:]}"' in page.text
+        assert f'href="{event["url"]}"' in page.text
+    assert older["kind"] == "email" and "Final edits delivered" in older["text"]
+    assert len(page.context["emails"]) == 3
+    assert "Private body" not in page.text and len(s.sent) == before
+
+
+def test_gallery_activity_keeps_unknown_and_rejected_separate_from_send_evidence(gallery):
+    s = gallery
+    for outcome in ("unknown", "rejected"):
+        db.run(
+            """INSERT INTO gallery_mail_attempts
+                  (submission_id, gallery_id, project_id, client_id, kind, outcome, started_at)
+                  VALUES (lower(hex(randomblob(16))),?,?,?,'delivery',?,'2034-04-01 02:00:00')""",
+            (s.gid, s.a, s.cid, outcome),
+        )
+    page = s.web.get(s.workspace)
+    refused, uncertain = page.context["timeline"]
+    assert refused["text"].endswith("Rejected by mail server")
+    assert "Outcome unknown" in uncertain["text"]
+    assert uncertain["ts"] == "2034-04-01 02:00:00"
+    assert not s.sent and not db.one("SELECT 1 FROM emails_log")
+    assert not s.web.get(f"/admin/studio/projects/{s.b}").context["timeline"]
+    db.run("UPDATE galleries SET project_id=? WHERE id=?", (s.b, s.gid))
+    for pid in (s.a, s.b):
+        assert not s.web.get(f"/admin/studio/projects/{pid}").context["timeline"]
+
+
+def test_changed_ownership_and_mismatched_logs_do_not_relabel_messages(gallery):
+    s = gallery
+    assert submit(s, data(s, "delivery")).status_code == 303
+    db.run("UPDATE emails_log SET doc_id=999 WHERE project_id=?", (s.a,))
+    assert {e["kind"] for e in s.web.get(s.workspace).context["timeline"]} == {"email", "gallery"}
+    db.run("UPDATE galleries SET project_id=? WHERE id=?", (s.b, s.gid))
+    page = s.web.get(s.workspace)
+    assert [e["kind"] for e in page.context["timeline"]] == ["email"]
+    assert "Daylight set" not in page.text

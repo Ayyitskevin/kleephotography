@@ -199,9 +199,19 @@ def workspace(p):
                 disputed.append(row["id"])
                 continue
             history = con.execute(
-                """SELECT kind,outcome,started_at FROM gallery_mail_attempts
+                """SELECT id,kind,outcome,started_at,finished_at,email_log_id FROM gallery_mail_attempts
                    WHERE gallery_id=? AND project_id=? AND client_id=? ORDER BY id DESC""",
                 (row["id"], pid, cid),
             ).fetchall()
-            verified.append(dict(row, history=history))
+            attempts = [
+                {
+                    **item,
+                    "label": {
+                        "accepted": "Accepted by mail server",
+                        "rejected": "Rejected by mail server",
+                    }.get(item["outcome"], "Outcome unknown. Check sent mail before resending."),
+                }
+                for item in history
+            ]
+            verified.append(dict(row, history=attempts))
         return dict(rows=verified, disputed=disputed)

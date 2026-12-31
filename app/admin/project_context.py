@@ -52,9 +52,38 @@ def project_events(project, sources):
                 "kind": "handoff",
                 "text": f"Prospect linked to this project · {source['business']}",
                 "url": f"/admin/studio/prospects/{source['prospect_id']}/handoff",
+                "link_label": "View handoff",
             }
         )
     return events
+
+
+def gallery_activity(history, emails):
+    """Use verified attempts. The generic email log also holds non-gallery mail."""
+    attempts = []
+    linked = set()
+    for gallery in history["rows"]:
+        for item in gallery["history"]:
+            if item["outcome"] == "accepted" and item["email_log_id"] is not None:
+                linked.add((item["email_log_id"], gallery["id"]))
+            attempts.append(
+                {
+                    "ts": item["finished_at"] or item["started_at"],
+                    "kind": "gallery",
+                    "text": f"{item['kind'].title()} email · {gallery['title']} · {item['label']}",
+                    "url": f"#gallery-email-{item['id']}",
+                    "link_label": "View attempt",
+                    "id": item["id"],
+                }
+            )
+    # SQLite timestamps can tie across galleries. The final time sort is stable.
+    attempts.sort(key=lambda event: event["id"], reverse=True)
+    remaining = [
+        email
+        for email in emails
+        if email["doc_kind"] != "other" or (email["id"], email["doc_id"]) not in linked
+    ]
+    return attempts, remaining
 
 
 def client_projects(client_id: int, *, active_only: bool = False):

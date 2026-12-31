@@ -512,7 +512,7 @@
               <span class="timeline-dot" aria-hidden="true"></span>
               <span class="timeline-when" style="white-space: normal">{{ e.ts | localtime("%b %-d, %Y · %-I:%M %p %Z") }}</span>
               <span class="timeline-kind"><span class="kind-badge kind-{{ e.kind }}">{{ e.kind }}</span></span>
-              <span class="timeline-text" style="overflow-wrap: anywhere">{{ e.text }}{% if e.url %} · <a href="{{ e.url }}" style="text-decoration: underline; text-underline-offset: 3px">View handoff</a>{% endif %}</span>
+              <span class="timeline-text" style="overflow-wrap: anywhere">{{ e.text }}{% if e.url %} · <a href="{{ e.url }}" style="text-decoration: underline; text-underline-offset: 3px">{{ e.link_label }}</a>{% endif %}</span>
             </li>
             {% endfor %}
           </ul>
