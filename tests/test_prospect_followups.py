@@ -742,3 +742,121 @@ def test_upgrade_preserves_legacy_tasks_and_migration_is_idempotent(tmp_path, mo
         ]
         == 1
     )
+
+
+def test_history_orders_by_entry_time_without_changing_outreach_dates(admin):
+    pid = prospect("Ridge & Oak")
+    task = schedule(admin, pid)
+    assert (
+        command(
+            admin, pid, task, action="reschedule", due_date="2037-04-16", note="Moving the call"
+        ).status_code
+        == 303
+    )
+    for values in (
+        contact_form(notes="Recent call"),
+        contact_form(
+            channel="email",
+            direction="in",
+            outcome="reply_received",
+            notes="A reply",
+            occurred_on="2037-04-10",
+        ),
+        contact_form(notes="Late entry <script>call()</script>", occurred_on="2036-02-29"),
+    ):
+        assert (
+            admin.post(f"{ROOT}/{pid}/contacts", data=values, follow_redirects=False).status_code
+            == 303
+        )
+    db.run("UPDATE prospect_contact_events SET recorded_at='2037-04-15 14:00:0' || id")
+    db.run("UPDATE audit_log SET created_at='2037-04-15 14:00:02'")
+    before = unrelated_counts(), count("tasks"), count("audit_log")
+    for url in (
+        f"{ROOT}/{pid}",
+        f"{ROOT}/review-work?review=upcoming&q=Ridge+%26+Oak&prospect_id={pid}",
+    ):
+        response = admin.get(url)
+        page = response.context["history"]
+        assert [item.label for item in page["events"]] == [
+            "Outgoing attempt",
+            "Rescheduled",
+            "Scheduled",
+            "Incoming contact",
+            "Outgoing attempt",
+        ]
+        assert "Happened on" in response.text and "2036-02-29" in response.text
+        assert "Late entry &lt;script&gt;call()&lt;/script&gt;" in response.text
+        assert "2037-04-15 → 2037-04-16" in response.text
+        assert response.context["last_attempt"]["occurred_on"] == "2037-04-15"
+        assert response.context["last_reply"]["occurred_on"] == "2037-04-10"
+        filtered = admin.get(
+            url + ("&" if "?" in url else "?") + "history=contact&history_channel=email"
+        )
+        assert [e.notes for e in filtered.context["history"]["events"]] == ["A reply"]
+        assert "Late entry" not in filtered.text and "Moving the call" not in filtered.text
+        assert filtered.context["last_attempt"]["occurred_on"] == "2037-04-15"
+        assert "1 action" in filtered.text and "3 contact records" in filtered.text
+    assert before == (unrelated_counts(), count("tasks"), count("audit_log"))
+
+
+def test_history_pages_by_tied_source_keys_and_keeps_the_selected_review(admin):
+    pid = prospect("Oak & Ash")
+    other = prospect("Oak & Ash II")
+    schedule(admin, pid)
+    schedule(admin, other)
+    with db.tx() as con:
+        for index in range(51):
+            con.execute(
+                "INSERT INTO prospect_contact_events "
+                "(prospect_id,operation_key,request_digest,channel,direction,outcome,occurred_on,notes,recorded_at) "
+                "VALUES (?,?,'fixture','call','out','attempted','2037-04-10',?,'2037-04-15 12:00:00')",
+                (pid, uuid.uuid4().hex, f"Call {index}"),
+            )
+        con.execute("UPDATE audit_log SET created_at='2037-04-15 12:00:00'")
+    url = f"{ROOT}/review-work?review=due&q=Oak+%26+Ash&prospect_id={pid}&history=all"
+    before = unrelated_counts(), count("tasks"), count("audit_log")
+    first = admin.get(url).context["history"]
+    assert len(first["events"]) == 50
+    assert first["events"][0].label == "Scheduled"
+    assert first["events"][-1].notes == "Call 2"
+    assert "q=Oak+%26+Ash" in first["older_url"] and f"prospect_id={pid}" in first["older_url"]
+    # A later record must not shift the boundary of the next page.
+    db.run(
+        "INSERT INTO prospect_contact_events "
+        "(prospect_id,operation_key,request_digest,channel,direction,outcome,occurred_on,recorded_at) "
+        "VALUES (?,?,'fixture','call','out','attempted','2037-04-12','2037-04-16 10:00:00')",
+        (pid, uuid.uuid4().hex),
+    )
+    last = admin.get(first["older_url"])
+    assert [event.notes for event in last.context["history"]["events"]] == ["Call 1", "Call 0"]
+    assert not last.context["history"]["older_url"]
+    assert last.context["prospect_id"] == pid
+    assert "history_before=" not in last.context["history"]["newest_url"]
+    assert "52 contact records" in last.text
+    foreign = admin.get(first["older_url"].replace(f"prospect_id={pid}", f"prospect_id={other}"))
+    assert foreign.context["history"]["notice"] and "Call 0" not in foreign.text
+    assert before == (unrelated_counts(), count("tasks"), count("audit_log"))
+    assert count("prospect_contact_events") == 52
+
+
+def test_history_invalid_filters_reset_and_unaudited_tasks_stay_out_of_timeline(admin):
+    pid = prospect()
+    db.run(
+        "INSERT INTO tasks (title,prospect_id,due_date) VALUES ('Legacy task',?,?)",
+        (pid, TODAY.isoformat()),
+    )
+    url = f"{ROOT}/{pid}"
+    before = unrelated_counts(), count("tasks"), count("audit_log")
+    for params in (
+        {"history": "unknown"},
+        {"history": "task", "history_channel": "email"},
+        {"history": "contact", "history_channel": "bogus"},
+        {"history_before": "2037-02-29 13:50:00|contact|99999999999999999999"},
+        {"history_before": "x" * 10000},
+    ):
+        response = admin.get(url, params=params)
+        history = response.context["history"]
+        assert history["notice"] in response.text and history["notice"]
+        assert history["kind"] == "all" and history["events"] == []
+        assert "Legacy task" in response.text
+    assert before == (unrelated_counts(), count("tasks"), count("audit_log"))

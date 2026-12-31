@@ -10,7 +10,23 @@ from . import rules
 
 MAX_CARDS_PER_LANE = 100
 
-_PROSPECT_BOARD_SQL = """
+# This expression expects the same prospects alias in each list and detail query.
+LATEST_RESPONSE_SQL = """(SELECT c.outcome
+          FROM prospect_contact_events c
+         WHERE c.prospect_id = p.id
+           AND c.outcome IN ('conversation', 'reply_received', 'not_interested')
+         ORDER BY c.occurred_on DESC, c.id DESC
+         LIMIT 1)"""
+
+# A two-way conversation on our own call can open the Engaged lane above.
+# Only incoming contact counts toward the reply date, just as on the record.
+CONTACT_DATES_SQL = """(SELECT MAX(c.occurred_on) FROM prospect_contact_events c
+         WHERE c.prospect_id=p.id AND c.direction='out') AS last_attempt_on,
+       (SELECT MAX(c.occurred_on) FROM prospect_contact_events c
+         WHERE c.prospect_id=p.id AND c.direction='in'
+           AND c.outcome IN ('reply_received','conversation','not_interested')) AS last_reply_on"""
+
+_PROSPECT_BOARD_SQL = f"""
 SELECT p.*,
        t.id AS task_id,
        t.title AS task_title,
@@ -20,23 +36,11 @@ SELECT p.*,
        h.client_id AS linked_client_id,
        pr.title AS linked_project_title,
        pr.status AS linked_project_status,
-       (SELECT MAX(c.occurred_on)
-          FROM prospect_contact_events c
-         WHERE c.prospect_id = p.id AND c.direction = 'out') AS last_attempt_on,
-       (SELECT c.occurred_on
-          FROM prospect_contact_events c
-         WHERE c.prospect_id = p.id
-           AND c.outcome IN ('conversation', 'reply_received', 'not_interested')
-         ORDER BY c.occurred_on DESC, c.id DESC
-         LIMIT 1) AS last_reply_on,
-       (SELECT c.outcome
-          FROM prospect_contact_events c
-         WHERE c.prospect_id = p.id
-           AND c.outcome IN ('conversation', 'reply_received', 'not_interested')
-         ORDER BY c.occurred_on DESC, c.id DESC
-         LIMIT 1) AS latest_response_outcome,
+       {CONTACT_DATES_SQL},
+       {LATEST_RESPONSE_SQL} AS latest_response_outcome,
        lc.occurred_on AS last_contact_on,
        lc.direction AS last_contact_direction,
+       lc.channel AS last_contact_channel,
        lc.outcome AS last_contact_outcome,
        (SELECT COUNT(*)
           FROM prospect_message_drafts d
@@ -99,6 +103,28 @@ def _card_sort_key(card: dict) -> tuple:
     return (rank, date, card["id"])
 
 
+def _matched_prospects(con, q, today):
+    sql = _PROSPECT_BOARD_SQL + (
+        " WHERE instr(lower(p.business || ' ' || p.contact_name || ' ' || p.email || ' ' "
+        "|| p.phone), lower(?)) > 0 ORDER BY p.id ASC"
+    )
+    policies = outreach.index(con, today)["prospects"]
+    for row in con.execute(sql, (q,)):
+        yield dict(row), policies[row["id"]]
+
+
+def reply_work(con, q: str, today: str) -> tuple[list[dict], int]:
+    """Eligible replies and held count from one pass, before any display cap."""
+    rows = []
+    held = 0
+    for row, policy in _matched_prospects(con, q, today):
+        if policy["held"]:
+            held += 1
+        elif rules.reply_for_review(row, held=False):
+            rows.append({**row, "title": row["task_title"], "outreach": policy})
+    return sorted(rows, key=lambda row: (row["last_contact_on"], row["id"])), held
+
+
 def board_projection(
     *,
     today: str,
@@ -110,17 +136,12 @@ def board_projection(
     """Build the full server-computed Outbound Sales Kanban view model in one read snapshot."""
     clean_q = (q or "").strip()[:200]
     clean_spec = specialty if specialty in specialties.SPECIALTIES else ""
-    sql = _PROSPECT_BOARD_SQL + (
-        " WHERE instr(lower(p.business || ' ' || p.contact_name || ' ' || p.email || ' ' "
-        "|| p.phone), lower(?)) > 0 ORDER BY p.id ASC"
-    )
-
     with closing(db.connect()) if connection is None else nullcontext(connection) as con:
         if connection is None:
             con.execute("BEGIN")
-        policies = outreach.index(con, today)["prospects"]
         cards = [
-            _enrich_card(dict(r), policies[r["id"]], today) for r in con.execute(sql, (clean_q,))
+            _enrich_card(row, policy, today)
+            for row, policy in _matched_prospects(con, clean_q, today)
         ]
 
     def is_due(card):
@@ -128,6 +149,9 @@ def board_projection(
 
     # Guided review searches by text only, so its count must ignore the specialty.
     review_due_count = sum(1 for c in cards if is_due(c))
+    review_reply_count = sum(
+        rules.reply_for_review(card, held=card["outreach"]["held"]) for card in cards
+    )
     if clean_spec:
         cards = [c for c in cards if c["specialty"] == clean_spec]
 
@@ -178,6 +202,7 @@ def board_projection(
         "active_count": active_count,
         "due_count": due_count,
         "review_due_count": review_due_count,
+        "review_reply_count": review_reply_count,
         "unplanned_count": unplanned_count,
         "held_count": held_count,
         "closed_count": lane_counts["closed"],
@@ -196,9 +221,7 @@ def prospect_card_detail(prospect_id: int, *, today: str, connection=None) -> di
             return None
         policy = outreach.index(con, today)["prospects"][prospect_id]
         card = _enrich_card(dict(row), policy, today)
-        card["can_draft"] = (
-            not policy["held"]
-            and card["qualification"] != "not_fit"
-            and (card.get("latest_response_outcome") or "") != "not_interested"
-        )
+        card["last_reply_age"] = rules.reply_age(card["last_reply_on"], today)
+        card["plan_title"] = rules.plan_title(card)
+        card["draft_options"] = rules.draft_options(card, policy, card["latest_response_outcome"])
         return card

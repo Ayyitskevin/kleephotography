@@ -1,13 +1,12 @@
 """Home dashboard context — the glanceable landing page's read-only rollups."""
 
-import calendar as cal
 import datetime as dt
 from contextlib import closing
 
 from .. import config, db, outreach
 from ..invoice_balance import OUTSTANDING_CENTS
-from ..sales import replies
-from . import common, prospect_followups, studio
+from ..sales import queries, replies, rules
+from . import common, home_schedule, prospect_followups, studio
 
 # Active sales-funnel stages for the Home pipeline strip (archived is terminal,
 # shown only in the deep Studio view). Mirrors the projects.status CHECK
@@ -65,13 +64,6 @@ def _ctx_headline_counts(today_iso: str) -> dict:
         "SELECT COUNT(*) AS n FROM inquiries WHERE converted_at IS NULL AND dismissed_at IS NULL"
     )["n"]
     outstanding = common.open_invoice_balance()
-    upcoming_n = db.one(
-        """SELECT COUNT(*) AS n FROM projects
-           WHERE status != 'archived' AND shoot_date IS NOT NULL
-             AND shoot_date >= ?
-             AND shoot_date <= date(?, '+14 days')""",
-        (today_iso, today_iso),
-    )["n"]
     overdue_inv = db.one(
         f"""SELECT COUNT(*) AS n FROM invoices i
             WHERE {_OWING} AND i.due_date IS NOT NULL AND i.due_date < ?""",
@@ -92,7 +84,6 @@ def _ctx_headline_counts(today_iso: str) -> dict:
     return {
         "new_inquiries": new_inquiries,
         "outstanding": outstanding,
-        "upcoming_n": upcoming_n,
         "overdue_inv": overdue_inv,
         "retainer_drafts": retainer_drafts,
         "action_items": overdue_inv + retainer_drafts + tasks_due,
@@ -247,32 +238,6 @@ def _ctx_revenue_months(today: dt.date, by_ym=None) -> list:
         by_ym=by_ym,
     )
     return series
-
-
-def _ctx_horizon_shoots(today_iso: str) -> list:
-    """The next seven days of shoots as day-strip cards. The aerial flag rides
-    bookings.notes (zero-schema, see public/scheduling.py) so a shoot card can
-    carry its preflight cue without a column for it."""
-    return db.all_(
-        """SELECT p.id, p.title, c.name AS client_name, c.company,
-                  CAST(julianday(p.shoot_date) -
-                       julianday(?) AS INTEGER) AS days_out,
-                  CAST(strftime('%d', p.shoot_date) AS INTEGER) AS day,
-                  CASE strftime('%m', p.shoot_date)
-                    WHEN '01' THEN 'Jan' WHEN '02' THEN 'Feb' WHEN '03' THEN 'Mar'
-                    WHEN '04' THEN 'Apr' WHEN '05' THEN 'May' WHEN '06' THEN 'Jun'
-                    WHEN '07' THEN 'Jul' WHEN '08' THEN 'Aug' WHEN '09' THEN 'Sep'
-                    WHEN '10' THEN 'Oct' WHEN '11' THEN 'Nov' WHEN '12' THEN 'Dec'
-                  END AS mon,
-                  EXISTS(SELECT 1 FROM bookings b WHERE b.project_id=p.id
-                         AND b.notes LIKE '%AERIAL PASS%') AS aerial
-           FROM projects p JOIN clients c ON c.id=p.client_id
-           WHERE p.status != 'archived' AND p.shoot_date IS NOT NULL
-             AND p.shoot_date >= ?
-             AND p.shoot_date <= date(?, '+7 days')
-           ORDER BY p.shoot_date ASC""",
-        (today_iso, today_iso, today_iso),
-    )
 
 
 def _ctx_invoices(today_iso: str) -> dict:
@@ -523,19 +488,21 @@ def _ctx_next_steps(dismissed_today: set, today_iso: str, queue: list) -> list:
 
 
 def _ctx_prospect_work(today_iso: str) -> tuple[list[dict], dict]:
-    """Eligible due prospect work and separate held count from one snapshot.
-
-    Reuses prospect_followups._queue_rows so Home, Daily follow-ups and guided
-    review share one outreach-filtered projection and deterministic due-date,
-    prospect-ID order. Held prospects stay out of the due count and cards."""
+    """Keep both queue totals but show a prospect once, in commitment order."""
     with closing(db.connect()) as con:
         con.execute("BEGIN")
         due_rows = prospect_followups._queue_rows("due", "", connection=con, today=today_iso)
-        held_rows = prospect_followups._queue_rows("held", "", connection=con, today=today_iso)
-    return due_rows, {
+        reply_rows, held = queries.reply_work(con, "", today_iso)
+    due_ids = {row["id"] for row in due_rows}
+    reply_dates = {row["id"]: row["last_contact_on"] for row in reply_rows}
+    work = [{**row, "reply_on": reply_dates.get(row["id"])} for row in due_rows]
+    work.extend({**row, "review": "replies"} for row in reply_rows if row["id"] not in due_ids)
+    return work, {
+        "reply_total": len(reply_rows),
+        "reply_url": "/admin/studio/prospects/follow-ups?filter=replies",
         "due_total": len(due_rows),
         "overdue_total": sum(1 for r in due_rows if r["due_date"] < today_iso),
-        "held_total": len(held_rows),
+        "held_total": held,
         "due_url": "/admin/studio/prospects/follow-ups?filter=due",
         "held_url": "/admin/studio/prospects/follow-ups?filter=held",
     }
@@ -558,12 +525,12 @@ def _ctx_on_deck(
     dismissed_today: set,
     open_invoices: list,
     queue: list,
-    due_prospects: list,
+    prospect_rows: list,
     recent_galleries: list,
     today_iso: str,
 ) -> list:
     """ON DECK (Screening Room 3h): the ONE ranked queue — money → replies →
-    dated prospect commitments → shipping → booking — merged from the read-only
+    dated commitments → other prospect replies → shipping → booking — merged from the read-only
     strips. Cards that correspond to a next_steps nudge carry its key so the
     existing dismiss endpoint doubles as "clear for today"; prospect cards carry
     no dismiss key so deck navigation can never complete or snooze a task.
@@ -625,16 +592,29 @@ def _ctx_on_deck(
             key=q["key"],
             second=q["second"],
         )
-    for p in due_prospects[:8]:
-        overdue = p["due_date"] < today_iso
+    for p in prospect_rows[:8]:
+        review = p.get("review", "due")
+        if review == "replies":
+            channel = rules.CHANNELS[p["last_contact_channel"]]
+            badge, stock = "Reply to review", "pl"
+            meta = f"{channel} · received {p['last_contact_on']}"
+            if p["due_date"]:
+                meta += f" · next task {p['due_date']}"
+        else:
+            overdue = p["due_date"] < today_iso
+            badge = "Overdue" if overdue else "Due today"
+            stock = "amber" if overdue else "re"
+            meta = f"{p['title']} · due {p['due_date']}"
+            if p.get("reply_on"):
+                meta = f"Reply received {p['reply_on']} · {meta}"
         _deck(
             "prospect",
-            "amber" if overdue else "re",
+            stock,
             p["business"],
-            f"{p['title']} · due {p['due_date']}",
-            f"/admin/studio/prospects/review-work?review=due&prospect_id={p['id']}",
+            meta,
+            f"/admin/studio/prospects/review-work?review={review}&prospect_id={p['id']}",
             "Review",
-            badge="Overdue" if overdue else "Due today",
+            badge=badge,
             note=_prospect_restriction_note(p["outreach"]),
         )
     for g in recent_galleries:
@@ -723,30 +703,6 @@ def _ctx_revenue(outstanding, today: dt.date, by_ym=None) -> dict:
     }
 
 
-def _ctx_mini_cal(today: dt.date) -> dict:
-    """Mini month calendar with a dot on every day that hosts a live shoot.
-    Weeks start Sunday to match the paper calendar Kevin reads beside it. The
-    dots are selected by `today`'s month, the same month the grid is drawn for —
-    a grid and a dot set chosen by two different clocks could disagree."""
-    shoot_days = set()
-    for r in db.all_(
-        """SELECT shoot_date FROM projects
-           WHERE status != 'archived' AND shoot_date IS NOT NULL
-             AND strftime('%Y-%m', shoot_date) = ?""",
-        (today.strftime("%Y-%m"),),
-    ):
-        try:
-            shoot_days.add(dt.date.fromisoformat(r["shoot_date"][:10]).day)
-        except (ValueError, TypeError):
-            pass
-    return {
-        "weeks": cal.Calendar(firstweekday=6).monthdayscalendar(today.year, today.month),
-        "shoot_days": shoot_days,
-        "today_day": today.day,
-        "month_label": today.strftime("%B %Y"),
-    }
-
-
 def _home_context() -> dict:
     """Everything the Home dashboard renders, as one composition of read-only
     rollups — each panel is one _ctx_* helper. Kept as one assembler so the
@@ -773,7 +729,7 @@ def _home_context() -> dict:
     today_iso = today.isoformat()
     counts = _ctx_headline_counts(today_iso)
     queue = _ctx_reply_queue(today_iso)
-    due_prospects, prospect_work = _ctx_prospect_work(today_iso)
+    prospect_rows, prospect_work = _ctx_prospect_work(today_iso)
     invoices = _ctx_invoices(today_iso)
     recent_galleries = _ctx_recent_galleries()
     dismissed_today = _ctx_dismissed_today(today_iso)
@@ -792,7 +748,7 @@ def _home_context() -> dict:
         "prospect_work": prospect_work,
         "recent_galleries": recent_galleries,
         "revenue_months": _ctx_revenue_months(today, by_ym),
-        "horizon_shoots": _ctx_horizon_shoots(today_iso),
+        **home_schedule.schedule(today),
         **invoices,
         "activity_24h": _ctx_activity_24h(),
         "pipeline": _ctx_pipeline(),
@@ -802,12 +758,11 @@ def _home_context() -> dict:
             dismissed_today,
             invoices["open_invoices"],
             queue["queue"],
-            due_prospects,
+            prospect_rows,
             recent_galleries,
             today_iso,
         ),
         "docs_in_flight": _ctx_docs_in_flight(),
         "revenue": _ctx_revenue(counts["outstanding"], today, by_ym),
-        "mini_cal": _ctx_mini_cal(today),
         "base_url": config.BASE_URL,
     }

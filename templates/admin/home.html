@@ -17,15 +17,20 @@
         <a href="/admin/inbox?tab=review"><b>{{ reply_count }} thread{{ "s" if reply_count != 1 }} to review</b></a>
         — the oldest for {{ oldest_wait_days }} day{{ "s" if oldest_wait_days != 1 }}.
       {% endif %}
-      {% if upcoming_n %}
-        {{ upcoming_n }} shoot{{ "s" if upcoming_n != 1 }} inside 14 days.
+      {% if prospect_work.reply_total %}
+        <a href="{{ prospect_work.reply_url }}"><b>{{ prospect_work.reply_total }} prospect {{ 'reply' if prospect_work.reply_total == 1 else 'replies' }} to review</b></a>.
+      {% endif %}
+      {% if confirmed_n or upcoming_n %}
+        Through {{ schedule_through }} · {{ confirmed_n }} confirmed visit{{ "s" if confirmed_n != 1 }}{% if upcoming_n %}
+        · {{ upcoming_n }} project date{{ "s" if upcoming_n != 1 }} without a matching visit{% endif %}.
+        {% if prospect_work.due_total %}{{ prospect_work.due_total }} prospect follow-up{{ "s" if prospect_work.due_total != 1 }} due.{% endif %}
       {% elif outstanding.cents %}
         ${{ "%.0f" % (outstanding.cents / 100) }} is out across {{ outstanding.n }} invoice{{ "s" if outstanding.n != 1 }}.
       {% elif queue %}
         Nothing is booked and nothing is owed: today is a <span class="v4-sell">selling day</span>.
       {% elif prospect_work.due_total %}
         <b>{{ prospect_work.due_total }} prospect follow-up{{ "s are" if prospect_work.due_total != 1 else " is" }} due</b>{% if prospect_work.overdue_total %} ({{ prospect_work.overdue_total }} overdue){% endif %} — <span class="v4-sell">selling day</span>.
-      {% else %}
+      {% elif not prospect_work.reply_total %}
         Inbox clear, nothing owed — a rare quiet morning.
       {% endif %}
     </p>
@@ -142,10 +147,13 @@
       </div>
       <p class="sr-swipehint sr-mono" data-deck-hint hidden>{% if on_deck and on_deck[0].lane == "prospect" %}Swipe or skip to browse &middot; open Review to record work{% else %}Swipe &larr; done &middot; swipe &rarr; snooze{% endif %}</p>
 
-      {% if prospect_work.due_total or prospect_work.held_total %}
+      {% if prospect_work.due_total or prospect_work.reply_total or prospect_work.held_total %}
       <div class="sr-deck-prospects" aria-label="Prospect follow-ups summary">
         {% if prospect_work.due_total %}
         <a class="sr-deck-prospects-due" href="{{ prospect_work.due_url }}">{{ prospect_work.due_total }} due prospect{{ "s" if prospect_work.due_total != 1 }} &rarr;</a>
+        {% endif %}
+        {% if prospect_work.reply_total %}
+        <a class="sr-deck-prospects-replies" href="{{ prospect_work.reply_url }}">Replies to review ({{ prospect_work.reply_total }})</a>
         {% endif %}
         <a class="sr-deck-prospects-held" href="{{ prospect_work.held_url }}">On hold ({{ prospect_work.held_total }})</a>
       </div>
@@ -155,11 +163,15 @@
       <div class="sr-daystrip">
         {% if horizon_shoots %}
         {% for u in horizon_shoots %}
-        <a href="/admin/studio/projects/{{ u.id }}">{{ u.mon|upper }} {{ u.day }} — {{ u.title|upper }}{% if u.days_out == 0 %} · TODAY{% endif %}</a>
+        <a href="{{ u.url }}">
+          {{ u.mon|upper }} {{ u.day }}{% if u.days_out == 0 %} · TODAY{% endif %} ·
+          {% if u.start_utc %}Confirmed · {{ u.start_utc|localtime('%-I:%M %p %Z') }}{% else %}Project date{% endif %}
+          <br>{{ u.title }}{% if u.needs_link %} · Review booking link{% endif %}{% if u.missing_address %} · Property address missing{% endif %}
+        </a>
         {% if u.aerial %}<span class="sr-daystrip-aerial">&#9492; Aerial Pass · confirm LAANC · batteries</span>{% endif %}
         {% endfor %}
         {% else %}
-        <span>Week open — <a href="/admin/scheduling">hold a date</a></span>
+        <span>No visits or project dates this week · <a href="/admin/scheduling">View schedule</a></span>
         {% endif %}
       </div>
     </aside>

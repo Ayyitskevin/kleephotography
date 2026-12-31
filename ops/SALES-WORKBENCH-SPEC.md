@@ -2,7 +2,7 @@
 
 Prepared for Kevin · 12 November 2026 · planning timezone: America/New_York
 
-**Status: incremental implementation contract.** S1 (bidirectional review navigation) and S2 (handoff continuity and complete browser journey) are merged. An interactive **Outbound sales Kanban board** (`/admin/studio/prospects/board`) is added as a zero-migration, fact-derived projection over existing `prospects`, `tasks`, `prospect_contact_events`, `prospect_handoffs`, and `prospect_outreach_preferences` records (amending this spec to expose Kanban stage-lane visibility and qualification moves without altering `prospects` schema or fabricating outreach/handoffs). Contact and the next step can be recorded from the board in one save; see SOLO-SALES.md. S3–S7 remain planned. Verification and publication status are recorded in the PR; implementation is not deployment. This document authorizes no deployment, sending or payment operation. It extends [ARCHITECTURE.md](ARCHITECTURE.md); [SOLO-SALES.md](SOLO-SALES.md) records the implemented behavior and verification.
+**Status: incremental implementation contract.** S1 (bidirectional review navigation) and S2 (handoff continuity and complete browser journey) are merged. An interactive **Outbound sales Kanban board** (`/admin/studio/prospects/board`) is added as a zero-migration, fact-derived projection over existing `prospects`, `tasks`, `prospect_contact_events`, `prospect_handoffs`, and `prospect_outreach_preferences` records (amending this spec to expose Kanban stage-lane visibility and qualification moves without altering `prospects` schema or fabricating outreach/handoffs). Contact and the next step can be recorded from the board in one save; see SOLO-SALES.md. S3 adds shared prospect history. S5 landed in #203. S6 adds [outbound reports](SOLO-SALES.md#outbound-reports). S4 and S7 remain planned. Verification and publication status are recorded in the PR; implementation is not deployment. This document authorizes no deployment, sending or payment operation. It extends [ARCHITECTURE.md](ARCHITECTURE.md); [SOLO-SALES.md](SOLO-SALES.md) records the implemented behavior and verification.
 
 ## 1. Outcome and verified baseline
 
@@ -154,9 +154,7 @@ Compute each aggregate at its own source grain before combining results. Do not 
 | S6 — Outbound outcomes | Reporting projection and existing Reports template | Exact source-row reconciliation, historical window boundaries, distinct-project counts, zero fan-out, source drill-downs and no invented conversion rate |
 | S7 — Associated commercial results | Separate optional financial-read extension | Reviewed payment definitions and reconciliation before adding associated cash; no financial mutations |
 
-S1 is merged and S2 is implemented in this candidate; S3 is next after S2 is reviewed and merged. S3 precedes S4. S5 and S6 can reuse query work after S2/S3, but remain separate PRs and should follow the same serial review discipline to avoid overlapping writers. S7 depends on S6 and explicit review of financial semantics. S4 is the only planned new schema; do not bundle it with navigation or reporting. Defer it if a pilot shows that the research summary is sufficient.
-
-S1 merged as #169. S2 starts from main `52d4a1656c132206e17c8c63846236a8256aa200` on `codex/sales-workbench-s2-20261117` in an isolated checkout. Subsequent slices must likewise use current main and check for overlapping open PRs. Keep Stripe dependency updates separate from these features.
+S1 (#169), S2 (#172) and S5 (#203) are on main. S3 adds the [shared history](SOLO-SALES.md#reading-prospect-history) to both entry points. S6 adds the activity report and source records without cash attribution. Defer S4 if the research summary is sufficient. Any quick-note table needs its own schema review. S7 depends on S6 and explicit review of financial definitions. Keep each change separate and check current main for overlapping work.
 
 ## 7. Acceptance and verification matrix
 

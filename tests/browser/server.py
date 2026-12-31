@@ -47,6 +47,14 @@ def run(*, check=False):
         _require_secret_key()
         assert config.DB_PATH.parent == Path(data)
         db.migrate()
+        listing = db.run("INSERT INTO event_types(slug,name) VALUES ('re-repeat','Listing photos')")
+        db.run(
+            """INSERT INTO bookings
+               (token,event_type_id,name,email,start_utc,end_utc,status)
+               VALUES (?,?,'Demo agent','unlinked@fixture.example',
+                       '2037-04-17 00:00:00','2037-04-17 01:00:00','confirmed')""",
+            (secrets.token_hex(16), listing),
+        )
         for viewport in ("desktop", "mobile"):
             for name in (
                 "Café & Bar A",
@@ -106,7 +114,7 @@ def run(*, check=False):
                             "Original existing client notes",
                         ),
                     )
-                    db.run(
+                    project_id = db.run(
                         "INSERT INTO projects (client_id,title,status,shoot_date,notes) "
                         "VALUES (?, ?, 'consultation_call', '2037-05-01', ?)",
                         (
@@ -115,6 +123,23 @@ def run(*, check=False):
                             "Original existing project brief",
                         ),
                     )
+
+                    for instant in ("2099-05-08 14:00:00", "2099-05-08 23:00:00"):
+                        db.run(
+                            """INSERT INTO bookings
+                               (token,event_type_id,name,email,client_id,project_id,start_utc,end_utc,status)
+                               VALUES (?,?,?,?,?,?,?,datetime(?, '+1 hour'),'confirmed')""",
+                            (
+                                secrets.token_hex(16),
+                                listing,
+                                viewport,
+                                email,
+                                client_id,
+                                project_id,
+                                instant,
+                                instant,
+                            ),
+                        )
 
         with (
             patch.object(socket.socket, "connect", deny_connection),

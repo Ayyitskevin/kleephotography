@@ -1008,3 +1008,24 @@ def test_upgrade_preserves_pre_handoff_data_and_reruns_safely(tmp_path, monkeypa
         ]
     assert count("prospect_handoffs") == 0
     assert not db.all_("PRAGMA foreign_key_check")
+
+
+def test_history_uses_the_handoff_once_and_links_to_the_reviewed_project(admin):
+    pid = prospect()
+    task(pid)
+    payload = reviewed(admin, pid, form(admin, pid))
+    assert save(admin, pid, payload).status_code == 303
+    assert save(admin, pid, payload).status_code == 303
+    project = db.one("SELECT project_id FROM prospect_handoffs WHERE prospect_id=?", (pid,))
+    before = count("audit_log"), count("tasks"), count("projects"), unrelated()
+    for url in (
+        f"{ROOT}/{pid}?history=handoff",
+        f"{ROOT}/review-work?prospect_id={pid}&history=all",
+    ):
+        response = admin.get(url)
+        events = response.context["history"]["events"]
+        assert len(events) == 1 and events[0].kind == "handoff"
+        assert events[0].project_id == project["project_id"]
+        assert events[0].title == "Seasonal menu photography"
+        assert payload["operation_key"] not in response.text
+    assert before == (count("audit_log"), count("tasks"), count("projects"), unrelated())

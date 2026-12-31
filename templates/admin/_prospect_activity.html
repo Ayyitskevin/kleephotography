@@ -1,3 +1,4 @@
+{% from "admin/_prospect_reply.html" import reply_date %}
 {# Native forms are shared with the validation page so retry values stay intact. #}
 {% macro date_field(name, label, selected, id, required=false) %}
   <label class="sr-field" for="{{ id }}"><span class="sr-label">{{ label }}{% if required %} <span class="sr-req">*</span>{% endif %}</span>
@@ -142,6 +143,8 @@
 </script>
 {% endmacro %}
 
+{# The validation page imports the form macros without a history page. #}
+{% if history is defined %}
 <section class="sr-prospect-activity" id="prospect-activity" aria-labelledby="prospect-activity-heading">
   <div class="sr-followup-heading"><div><h2 id="prospect-activity-heading">Follow-up</h2><p class="muted">Your next step and the contact you have recorded.</p></div><a href="/admin/studio/prospects/follow-ups">Daily follow-ups</a></div>
   <div class="sr-followup-overview">
@@ -166,31 +169,14 @@
       {% if prospect.contact_name or prospect.email or prospect.phone %}<div class="sr-followup-contact-details">{% if prospect.contact_name %}<p><strong>{{ prospect.contact_name }}</strong></p>{% endif %}{% if prospect.email %}<p>{{ prospect.email }}</p>{% endif %}{% if prospect.phone %}<p>{{ prospect.phone }}</p>{% endif %}</div>{% endif %}
       <dl class="sr-followup-recent">
         <div><dt>Last outgoing attempt</dt><dd>{% if last_attempt %}<time datetime="{{ last_attempt.occurred_on }}">{{ last_attempt.occurred_on }}</time> · {{ channels.get(last_attempt.channel, last_attempt.channel) }}<br>{{ outcomes.get(last_attempt.outcome, last_attempt.outcome) }}{% else %}None recorded{% endif %}</dd></div>
-        <div><dt>Last reported reply</dt><dd>{% if last_reply %}<time datetime="{{ last_reply.occurred_on }}">{{ last_reply.occurred_on }}</time> · {{ channels.get(last_reply.channel, last_reply.channel) }}<br>{{ outcomes.get(last_reply.outcome, last_reply.outcome) }}{% else %}None recorded{% endif %}</dd></div>
+        <div><dt>Last incoming reply</dt><dd>{% if last_reply %}{{ reply_date(last_reply.occurred_on, last_reply_age) }} · {{ channels.get(last_reply.channel, last_reply.channel) }}<br>{{ outcomes.get(last_reply.outcome, last_reply.outcome) }}{% else %}None recorded{% endif %}</dd></div>
       </dl>
       <details class="sr-followup-disclosure"><summary>Record contact</summary>
         {{ contact_form({'operation_key': contact_operation_key, 'direction': 'out', 'occurred_on': today, 'task_action': 'keep', 'task_id': pending_task.id if pending_task else '', 'version': pending_task.version if pending_task else ''}, '/admin/studio/prospects/' ~ prospect_id ~ '/contacts', pending_task) }}
       </details>
     </section>
   </div>
-  <details class="sr-followup-disclosure sr-followup-history">
-    <summary>History <span class="muted">· {{ contact_events|length }} contact record{{ 's' if contact_events|length != 1 }} · {{ followup_history|length }} action{{ 's' if followup_history|length != 1 }}</span></summary>
-    <div class="sr-followup-overview">
-      <section aria-labelledby="contact-history-heading"><h3 id="contact-history-heading">Contact history</h3>
-        <ol class="sr-followup-log">
-          {% for event in contact_events %}<li><p><strong>{{ 'Outgoing attempt' if event.direction == 'out' else 'Incoming contact' }}</strong> · <time datetime="{{ event.occurred_on }}">{{ event.occurred_on }}</time></p><p>{{ channels.get(event.channel, event.channel) }} · {{ outcomes.get(event.outcome, event.outcome) }}</p>{% if event.notes %}<p class="sr-followup-notes">{{ event.notes }}</p>{% endif %}<p class="muted">Recorded manually {{ event.recorded_at|localtime }}</p></li>
-          {% else %}<li class="muted">No contact recorded yet.</li>{% endfor %}
-        </ol>
-      </section>
-      <section aria-labelledby="action-history-heading"><h3 id="action-history-heading">Action history</h3>
-        <ol class="sr-followup-log">
-          {% for task in followup_history %}<li><p><strong>{{ task.title }}</strong></p><p><span class="sr-badge">{{ 'Canceled' if task.canceled_at else 'Completed' if task.done else 'Pending' }}</span> Due <time datetime="{{ task.due_date }}">{{ task.due_date }}</time></p>{% if task.canceled_at %}<p class="muted">Canceled {{ task.canceled_at|localtime }}</p><p class="sr-followup-notes">{{ task.cancel_reason }}</p>{% elif task.done %}<p class="muted">Completed {{ task.done_at|localtime }}</p><p class="sr-followup-notes">{{ task.completion_note }}</p>{% endif %}
-            {% for change in task.changes if change.action == 'reschedule' %}<div class="sr-followup-change"><p><strong>Rescheduled</strong> {{ change.created_at|localtime }}</p><p>{{ change.diff.due_date[0] }} → {{ change.diff.due_date[1] }}</p><p class="sr-followup-notes">{{ change.diff.note }}</p></div>{% endfor %}
-          </li>
-          {% else %}<li class="muted">No actions scheduled yet.</li>{% endfor %}
-        </ol>
-      </section>
-    </div>
-  </details>
+  {% include "admin/_prospect_history.html" %}
 </section>
 {{ scripts() }}
+{% endif %}

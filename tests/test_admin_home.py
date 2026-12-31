@@ -88,6 +88,8 @@ _HOME_KEYS = {
     "action_items",
     "activity_24h",
     "base_url",
+    "confirmed_n",
+    "schedule_through",
     "docs_in_flight",
     "greeting",
     "horizon_shoots",
@@ -134,8 +136,10 @@ _ROW_KEYS = {
     "horizon_shoots": {
         "id",
         "title",
-        "client_name",
-        "company",
+        "url",
+        "start_utc",
+        "missing_address",
+        "needs_link",
         "days_out",
         "day",
         "mon",
@@ -198,7 +202,15 @@ _ROW_KEYS = {
 
 _NESTED_KEYS = {
     "kpi": {"inquiries_delta", "bookings_delta", "collected_7d_cents"},
-    "prospect_work": {"due_total", "overdue_total", "held_total", "due_url", "held_url"},
+    "prospect_work": {
+        "reply_total",
+        "reply_url",
+        "due_total",
+        "overdue_total",
+        "held_total",
+        "due_url",
+        "held_url",
+    },
     "revenue": {
         "paid_cents",
         "paid_n",
@@ -1253,4 +1265,82 @@ def test_home_hides_zero_due_link_when_only_held_prospects_exist(admin_client, p
         assert "0 due prospect" not in html
         assert "Held Only Bistro" not in html
     finally:
+        _drop_prospects(pids)
+
+
+@pytest.mark.integration
+def test_home_overlapping_replies_and_tasks_have_one_card_and_two_truthful_counts(
+    admin_client, pinned_clock
+):
+    today = pinned_clock.isoformat()
+    tomorrow = (pinned_clock + dt.timedelta(days=1)).isoformat()
+    yesterday = (pinned_clock - dt.timedelta(days=1)).isoformat()
+    pids = []
+
+    def received(pid, day):
+        db.run(
+            """INSERT INTO prospect_contact_events
+               (prospect_id,operation_key,request_digest,channel,direction,outcome,occurred_on,notes)
+               VALUES (?,lower(hex(randomblob(16))),'fixture','email','in','reply_received',?,'Body stays private')""",
+            (pid, day),
+        )
+
+    try:
+        both, _ = _insert_prospect(pids, "Cedar Homes", due_date=today)
+        upcoming, _ = _insert_prospect(pids, "Evening Studio", due_date=tomorrow)
+        oldest, _ = _insert_prospect(pids, "Ridge Bistro")
+        held, _ = _insert_prospect(pids, "Held Portraits")
+        for pid in (both, upcoming, held):
+            received(pid, today)
+        received(oldest, yesterday)
+        _insert_pref(held, mode="stopped")
+        _insert_pref(upcoming, email_blocked=1)
+        before = db.one("SELECT COUNT(*) FROM audit_log")[0]
+        page = admin_client.get("/admin/home")
+        work = page.context["prospect_work"]
+        assert (work["due_total"], work["reply_total"], work["held_total"]) == (1, 3, 1)
+        assert "3 prospect replies to review" in page.text
+        assert "Body stays private" not in page.text
+        rows = admin_client.get(work["reply_url"]).context["prospects"]
+        assert [row["id"] for row in rows] == [oldest, both, upcoming]
+        cards = [row for row in page.context["on_deck"] if row["lane"] == "prospect"]
+        assert [r["title"] for r in cards] == ["Cedar Homes", "Ridge Bistro", "Evening Studio"]
+        assert "Reply received" in cards[0]["meta"] and "due " + today in cards[0]["meta"]
+        assert cards[0]["url"].endswith(f"?review=due&prospect_id={both}")
+        assert cards[1]["url"].endswith(f"?review=replies&prospect_id={oldest}")
+        assert "email" in cards[2]["note"] and tomorrow in cards[2]["meta"]
+        assert all(not r["key"] and r["action"] == "Review" for r in cards)
+        assert admin_client.get(cards[2]["url"]).context["prospect_id"] == upcoming
+        assert not db.one("SELECT 1 FROM tasks WHERE prospect_id=? AND done=1", (both,))
+        assert db.one("SELECT COUNT(*) FROM audit_log")[0] == before
+    finally:
+        for pid in pids:
+            db.run("DELETE FROM prospect_contact_events WHERE prospect_id=?", (pid,))
+        _drop_prospects(pids)
+
+
+@pytest.mark.integration
+def test_home_reply_without_a_due_task_prevents_a_false_clear_state(admin_client, pinned_clock):
+    pids = []
+    try:
+        pid, _ = _insert_prospect(pids, "Cove Realty")
+        for direction, outcome in (("in", "conversation"), ("out", "sent")):
+            db.run(
+                """INSERT INTO prospect_contact_events
+                   (prospect_id,operation_key,request_digest,channel,direction,outcome,occurred_on,notes)
+                   VALUES (?,lower(hex(randomblob(16))),'fixture','sms',?,?,?,'')""",
+                (pid, direction, outcome, pinned_clock.isoformat()),
+            )
+            page = admin_client.get("/admin/home")
+            assert page.context["prospect_work"]["due_total"] == 0
+            if direction == "in":
+                assert "1 prospect reply to review" in page.text
+                assert "Inbox clear, nothing owed" not in page.text
+                assert "Deck clear" not in page.text and "Cove Realty" in page.text
+            else:
+                assert page.context["prospect_work"]["reply_total"] == 0
+                assert "Cove Realty" not in page.text
+    finally:
+        for pid in pids:
+            db.run("DELETE FROM prospect_contact_events WHERE prospect_id=?", (pid,))
         _drop_prospects(pids)

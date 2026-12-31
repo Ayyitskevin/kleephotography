@@ -76,8 +76,13 @@ html { scroll-padding-top: var(--prospect-focus-top, 1rem); scroll-padding-botto
 .admin-shell .sr-followup-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
 .admin-shell .sr-followup-contact-details { overflow-wrap: anywhere; }
 .admin-shell .sr-followup-contact-details p { margin: .35rem 0; }
-.admin-shell .sr-followup-change { margin-top: .75rem; padding-left: .75rem; border-left: 2px solid var(--line); }
-.sr .sr-followup-change { border-color: var(--sr-line-raised); }
+.admin-shell .sr-history-stamp { font-size: .875rem; }
+.admin-shell .sr-history-stamp time { display: block; }
+.admin-shell .sr-followup-log li > div { min-width: 0; }
+.admin-shell .sr-followup-log a { text-decoration: underline; }
+@media (min-width: 651px) {
+  .admin-shell .sr-followup-log li { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: 1.25rem; }
+}
 .admin-shell .sr-followup-current { max-width: 52rem; margin: 0 0 1rem; }
 .admin-shell .sr-followup-retry { max-width: 52rem; }
 .admin-shell .sr-followup-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

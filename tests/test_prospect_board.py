@@ -283,6 +283,15 @@ def _line(today="2026-12-24", **facts):
     [
         ({}, "not_contacted", "Not contacted yet · no next step"),
         (
+            {
+                "last_contact_on": "2026-12-23",
+                "last_contact_direction": "in",
+                "last_contact_outcome": "other",
+            },
+            "recorded",
+            "Contact recorded yesterday · review history",
+        ),
+        (
             {"last_contact_on": "2026-12-18", "last_contact_direction": "out"},
             "waiting",
             "Waiting · you tried 6 days ago",
@@ -293,7 +302,11 @@ def _line(today="2026-12-24", **facts):
             "Quiet for 7 days · follow up or close",
         ),
         (
-            {"last_contact_on": "2026-12-23", "last_contact_direction": "in"},
+            {
+                "last_contact_on": "2026-12-23",
+                "last_contact_direction": "in",
+                "last_contact_outcome": "reply_received",
+            },
             "answered",
             "They answered yesterday · your move",
         ),
@@ -324,6 +337,7 @@ def _line(today="2026-12-24", **facts):
                 "due_date": "2026-12-26",
                 "last_contact_on": "2026-12-24",
                 "last_contact_direction": "in",
+                "last_contact_outcome": "conversation",
             },
             "answered",
             "They answered today · Call back · Sat Dec 26",
@@ -839,3 +853,61 @@ def test_lane_card_cap_discloses_truncation(admin):
     r = admin.get(BOARD)
     assert r.status_code == 200
     assert "Showing first 100 of 105" in r.text
+
+
+@pytest.mark.integration
+def test_outgoing_conversation_is_engagement_but_not_an_incoming_reply(admin):
+    pid = _seed_prospect("Blue Hill Listings", specialty="re")
+    _seed_contact(pid, channel="call", outcome="conversation", occurred_on="2026-12-24")
+    peek = admin.get(f"{PROSPECTS}/{pid}/peek")
+    card = peek.context["card"]
+    assert card["last_attempt_on"] == "2026-12-24"
+    assert card["last_reply_on"] is None
+    assert card["lane"] == "engaged"
+    assert 'value="Follow up on the conversation"' in peek.text
+    assert re.search(r"Last incoming reply</dt>\s*<dd>None recorded</dd>", peek.text)
+    assert not admin.get(f"{PROSPECTS}/follow-ups?filter=replies").context["prospects"]
+
+
+@pytest.mark.integration
+def test_incoming_reply_age_survives_later_attempts_and_a_backdated_call(admin):
+    pid = _seed_prospect()
+    _seed_contact(pid, direction="in", outcome="reply_received", occurred_on="2026-12-17")
+    _seed_contact(pid, channel="call", outcome="conversation", occurred_on="2026-12-21")
+    _seed_contact(pid, occurred_on="2026-12-24")
+    _seed_contact(
+        pid, channel="call", direction="in", outcome="conversation", occurred_on="2026-12-02"
+    )
+    before = _side_table_snapshot()
+    peek = admin.get(f"{PROSPECTS}/{pid}/peek")
+    assert 'value="Reply and suggest a time"' not in peek.text
+    for page in (
+        peek,
+        admin.get(f"{PROSPECTS}/follow-ups?filter=unplanned"),
+        admin.get(f"{PROSPECTS}/{pid}"),
+        admin.get(f"{PROSPECTS}/review-work?review=unplanned"),
+    ):
+        assert page.status_code == 200
+        assert "Last incoming reply" in page.text
+        assert "2026-12-17</time> · 7 days ago" in page.text
+    assert _side_table_snapshot() == before
+
+
+@pytest.mark.integration
+def test_quick_plan_follows_latest_contact_without_resetting_incoming_date(admin):
+    pid = _seed_prospect()
+    _seed_contact(
+        pid, channel="call", direction="in", outcome="conversation", occurred_on="2026-12-23"
+    )
+    peek = admin.get(f"{PROSPECTS}/{pid}/peek")
+    assert 'value="Reply and suggest a time"' in peek.text
+    assert "2026-12-23</time> · yesterday" in peek.text
+    _seed_contact(pid, occurred_on="2026-12-23")
+    after = admin.get(f"{PROSPECTS}/{pid}/peek")
+    assert 'value="Reply and suggest a time"' not in after.text
+    assert "2026-12-23</time> · yesterday" in after.text
+    _seed_contact(pid, channel="call", outcome="not_interested", occurred_on="2026-12-24")
+    declined = admin.get(f"{PROSPECTS}/{pid}/peek")
+    assert declined.context["card"]["lane"] == "closed"
+    assert "2026-12-23</time> · yesterday" in declined.text
+    assert "Set a next step" not in declined.text

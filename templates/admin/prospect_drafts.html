@@ -54,15 +54,28 @@
   {% else %}
   <form method="post" action="/admin/studio/prospects/{{ prospect_id }}/drafts/preview" class="sr-card sr-handoff-card sr-prospect-form">
     <h2>Prepare a starting draft</h2><p>Choose a purpose and add a sentence you want to share. Research and planning notes stay in the reference panel unless you include them.</p>
+    {% if draft_options.reason %}
+    <p class="sr-hint">{{ draft_options.reason }}</p>
+    <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/{{ prospect_id }}">Review prospect</a>
+    {% endif %}
     <input type="hidden" name="operation_key" value="{{ values.operation_key }}">
     <div class="sr-prospect-grid">
-      <label class="sr-field"><span class="sr-label">Channel</span><select name="channel">{% for key in ['email','sms'] %}<option value="{{ key }}"{% if values.channel == key %} selected{% endif %}>{{ channels[key] }}</option>{% endfor %}</select></label>
+      <label class="sr-field"><span class="sr-label">Channel</span>
+        <select name="channel" required{% if not draft_options.channels %} disabled{% endif %}>
+          {% if values.channel not in draft_options.channels %}
+          <option value="" selected disabled>{{ 'Choose a channel' if draft_options.channels else 'No available channel' }}</option>
+          {% endif %}
+          {% for key in draft_options.channels %}
+          <option value="{{ key }}"{% if values.channel == key %} selected{% endif %}>{{ channels[key] }}</option>
+          {% endfor %}
+        </select>
+      </label>
       <label class="sr-field"><span class="sr-label">Purpose</span><select name="purpose">{% for key,label in purposes.items() %}<option value="{{ key }}"{% if values.purpose == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
     </div>
     <label class="sr-field"><span class="sr-label">Contact record to reference</span><select name="reference_event_id"><option value="">None — introduction</option>{% for event in events %}<option value="{{ event.id }}"{% if values.reference_event_id == event.id|string %} selected{% endif %}>{{ event.occurred_on }} · {{ 'Outgoing' if event.direction == 'out' else 'Incoming' }} {{ channels[event.channel] }} · {{ outcomes[event.outcome] }} · {{ event.notes[:100] or 'No note' }}</option>{% endfor %}</select><span class="sr-hint">Follow-ups need an outgoing attempt. Post-conversation drafts need a conversation or received reply. Shows the 100 most recent records.</span></label>
     <label class="sr-field"><span class="sr-label">Personal sentence to include (optional)</span><textarea name="personalization" rows="3" maxlength="500">{{ values.personalization }}</textarea><span class="sr-hint">Use a verified detail appropriate to share, such as the photography need they described. This sentence appears exactly as written.</span></label>
     <label class="sr-field"><span class="sr-label">One next step (optional)</span><textarea name="next_step" rows="2" maxlength="250">{{ values.next_step }}</textarea><span class="sr-hint">Leave blank for a simple question suited to the selected purpose.</span></label>
-    <button class="sr-btn" type="submit"{% if outreach and outreach.held %} disabled{% endif %}>Prepare draft</button>
+    <button class="sr-btn" type="submit"{% if not draft_options.channels %} disabled{% endif %}>Prepare draft</button>
   </form>
   {% endif %}
 

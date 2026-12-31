@@ -24,6 +24,21 @@ SECTION_START = "/* ── toasts — window.miseToast"
 SECTION_END = "/* ── flow chrome"
 
 
+def _toast_section(sheet: str) -> str:
+    css = (ROOT / "static" / sheet).read_text()
+    section = css[css.index(SECTION_START) : css.index(SECTION_END)]
+    return re.sub(r"/\*.*?\*/", "", section, flags=re.S)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("sheet", ["screening.css", "screening-admin.css"])
+def test_toast_text_stays_opaque_until_removal(sheet):
+    """An entering or departing warning must stay as readable as a stationary one."""
+    section = _toast_section(sheet)
+    assert "opacity" not in section
+    assert "prefers-reduced-motion: reduce" in section
+
+
 def _toast_rules() -> dict[str, set[str]]:
     """selector -> property names, for every toast rule in screening.css.
 
@@ -31,9 +46,7 @@ def _toast_rules() -> dict[str, set[str]]:
     carry parallel media queries, so a per-selector union is the right unit for
     the subset check below.
     """
-    css = (ROOT / "static/screening.css").read_text()
-    section = css[css.index(SECTION_START) : css.index(SECTION_END)]
-    section = re.sub(r"/\*.*?\*/", "", section, flags=re.S)
+    section = _toast_section("screening.css")
     rules: dict[str, set[str]] = {}
     for selector, body in re.findall(r"([^{}@]+?)\s*\{([^{}]*)\}", section):
         selector = " ".join(selector.split())

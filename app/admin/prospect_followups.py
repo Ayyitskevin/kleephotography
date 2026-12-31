@@ -1,7 +1,6 @@
 """Dated prospect work and manual contact history. No provider or Inbox effects."""
 
 import datetime as dt
-import json
 import sqlite3
 import uuid
 from contextlib import closing, nullcontext
@@ -12,7 +11,7 @@ from fastapi.responses import HTMLResponse
 
 from .. import db, outreach, security
 from ..render import templates
-from ..sales import commands, rules
+from ..sales import commands, history, queries, rules
 from . import prospect_context
 from . import studio as studio_mod
 
@@ -33,65 +32,90 @@ def _options() -> dict:
 
 
 def detail_context(prospect_id: int) -> dict:
-    tasks = [
-        dict(row)
-        for row in db.all_(
-            "SELECT * FROM tasks WHERE prospect_id=? ORDER BY id DESC", (prospect_id,)
-        )
-    ]
-    by_id = {task["id"]: task for task in tasks}
-    for task in tasks:
-        task["changes"] = []
-    for row in db.all_(
-        "SELECT a.action, a.created_at, a.diff_json, a.entity_id FROM audit_log a "
-        "JOIN tasks t ON t.id=a.entity_id "
-        "WHERE a.entity_type='prospect_task' AND t.prospect_id=? ORDER BY a.id DESC",
+    # Contact summaries use the date it happened, regardless of which page of
+    # recorded activity the operator is viewing.
+    latest = (
+        "SELECT occurred_on, channel, outcome FROM prospect_contact_events "
+        "WHERE prospect_id=? AND direction=? "
+    )
+    order = " ORDER BY occurred_on DESC, id DESC LIMIT 1"
+    prospect = db.one(
+        f"SELECT p.*, {queries.LATEST_RESPONSE_SQL} AS latest_response_outcome FROM prospects p WHERE p.id=?",
         (prospect_id,),
-    ):
-        # Another tab may create a task between these read-only projections.
-        if row["entity_id"] not in by_id:
-            continue
-        by_id[row["entity_id"]]["changes"].append(
-            {
-                "action": row["action"],
-                "created_at": row["created_at"],
-                "diff": json.loads(row["diff_json"]) if row["diff_json"] else {},
-            }
-        )
-    contacts = [
-        dict(row)
-        for row in db.all_(
-            "SELECT * FROM prospect_contact_events WHERE prospect_id=? "
-            "ORDER BY occurred_on DESC, id DESC",
-            (prospect_id,),
-        )
-    ]
-    prospect = db.one("SELECT * FROM prospects WHERE id=?", (prospect_id,))
+    )
+    options = _options()
+    policy = outreach.read_index(options["today"])["prospects"].get(prospect_id)
+    last_reply = db.one(
+        latest + "AND outcome IN (?,?,?)" + order,
+        (prospect_id, "in", *rules.REPLY_OUTCOMES),
+    )
     return {
-        **_options(),
-        "outreach": outreach.read_index(studio_mod._today().isoformat())["prospects"].get(
-            prospect_id
-        ),
+        **options,
+        "outreach": policy,
+        "draft_options": rules.draft_options(
+            dict(prospect), policy, prospect["latest_response_outcome"]
+        )
+        if prospect and policy
+        else None,
         "prospect": dict(prospect) if prospect else None,
         "handoff": db.one(
             "SELECT h.*, p.title AS project_title FROM prospect_handoffs h "
             "JOIN projects p ON p.id=h.project_id WHERE h.prospect_id=?",
             (prospect_id,),
         ),
-        "pending_task": next((t for t in tasks if not t["done"] and not t["canceled_at"]), None),
-        "followup_history": tasks,
-        "contact_events": contacts,
-        "last_attempt": next((c for c in contacts if c["direction"] == "out"), None),
-        "last_reply": next(
-            (
-                c
-                for c in contacts
-                if c["direction"] == "in" and c["outcome"] in rules.REPLY_OUTCOMES
-            ),
-            None,
+        "pending_task": db.one(
+            "SELECT * FROM tasks WHERE prospect_id=? AND done=0 AND canceled_at IS NULL",
+            (prospect_id,),
         ),
+        "last_attempt": db.one(latest + order, (prospect_id, "out")),
+        "last_reply": last_reply,
+        "last_reply_age": rules.reply_age(last_reply["occurred_on"], options["today"])
+        if last_reply
+        else None,
         "schedule_operation_key": str(uuid.uuid4()),
         "contact_operation_key": str(uuid.uuid4()),
+    }
+
+
+def history_context(request, prospect_id, *, review_query=""):
+    """Build only local GET links. Keep history options out of all write forms."""
+    params = request.query_params
+    page = history.page(
+        prospect_id,
+        kind=params.get("history", "all"),
+        channel=params.get("history_channel", ""),
+        before=params.get("history_before", ""),
+    )
+    root = "/admin/studio/prospects"
+    if review_query:
+        base = f"{root}/review-work{review_query}&prospect_id={prospect_id}&"
+    else:
+        context = prospect_context.review_context(request) or prospect_context.board_context(
+            request
+        )
+        query = context.get("review_query") or context.get("board_query", "")
+        base = f"{root}/{prospect_id}{query}" + ("&" if query else "?")
+
+    def link(kind, channel="", before=""):
+        options = {"history": kind}
+        if channel:
+            options["history_channel"] = channel
+        if before:
+            options["history_before"] = before
+        return base + urlencode(options) + "#prospect-history"
+
+    kind, channel = page["kind"], page["channel"]
+    return {
+        **page,
+        "expanded": any(k in params for k in ("history", "history_channel", "history_before")),
+        "filters": [(key, label, link(key)) for key, label in history.KINDS.items()],
+        "channels": [
+            (key, label, link("contact", key))
+            for key, label in {"": "All channels", **rules.CHANNELS}.items()
+        ],
+        "all_url": link("all"),
+        "newest_url": link(kind, channel),
+        "older_url": link(kind, channel, page["older"]) if page["older"] else None,
     }
 
 
@@ -116,6 +140,12 @@ def _error(request, prospect_id, values, kind, error):
 
 def _queue_rows(filter, q, *, connection=None, today=None):
     today = studio_mod._today().isoformat() if today is None else today
+    if filter == "replies":
+        with closing(db.connect()) if connection is None else nullcontext(connection) as con:
+            if connection is None:
+                con.execute("BEGIN")
+            rows, _ = queries.reply_work(con, q, today)
+            return rows
     predicates = {
         "due": "t.id IS NOT NULL AND t.due_date <= ?",
         "upcoming": "t.id IS NOT NULL AND t.due_date > ?",
@@ -136,13 +166,10 @@ def _queue_rows(filter, q, *, connection=None, today=None):
     args = (q, today) if filter in {"due", "upcoming"} else (q,)
     query = (
         "SELECT p.*, t.id AS task_id, t.title, t.due_date, t.version, h.project_id AS linked_project_id, "
+        f"{queries.LATEST_RESPONSE_SQL} AS latest_response_outcome, "
         "(SELECT x.cancel_reason FROM tasks x WHERE x.prospect_id=p.id "
         "ORDER BY x.id DESC LIMIT 1) AS last_cancel_reason, "
-        "(SELECT MAX(c.occurred_on) FROM prospect_contact_events c "
-        "WHERE c.prospect_id=p.id AND c.direction='out') AS last_attempt_on, "
-        "(SELECT MAX(c.occurred_on) FROM prospect_contact_events c "
-        "WHERE c.prospect_id=p.id AND c.direction='in' "
-        "AND c.outcome IN ('reply_received','conversation','not_interested')) AS last_reply_on "
+        f"{queries.CONTACT_DATES_SQL} "
         + source
         + where
         + " ORDER BY (t.due_date IS NULL), t.due_date ASC, p.id ASC"
@@ -159,20 +186,27 @@ def _queue_rows(filter, q, *, connection=None, today=None):
 
 @router.get("/follow-ups", response_class=HTMLResponse)
 def followup_queue(request: Request, filter: str = "due", q: str = "", page: int = 1):
-    if filter not in {"due", "upcoming", "unplanned", "held", "all"}:
+    if filter not in prospect_context.REVIEW_QUEUES and filter not in {"held", "all"}:
         filter = "due"
     q = q.strip()[:200]
-    rows = _queue_rows(filter, q)
+    options = _options()
+    rows = _queue_rows(filter, q, today=options["today"])
     # Filter before pagination so held rows never crowd active work off a page.
     total = len(rows)
     page = min(max(1, page), max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE))
     rows = rows[(page - 1) * PAGE_SIZE : page * PAGE_SIZE]
+    for row in rows:
+        row["last_reply_age"] = rules.reply_age(row["last_reply_on"], options["today"])
+        row["draft_options"] = rules.draft_options(
+            row, row["outreach"], row["latest_response_outcome"]
+        )
     return templates.TemplateResponse(
         request,
         "admin/prospect_followups.html",
         {
-            **_options(),
+            **options,
             "prospects": [dict(row) for row in rows],
+            "review_queues": prospect_context.REVIEW_QUEUES,
             "total": total,
             "page": page,
             "has_next": page * PAGE_SIZE < total,
@@ -184,7 +218,7 @@ def followup_queue(request: Request, filter: str = "due", q: str = "", page: int
 
 @router.get("/review-work", response_class=HTMLResponse)
 def review_work(request: Request, review: str = "due", q: str = "", prospect_id: int | None = None):
-    if review not in {"due", "upcoming", "unplanned"}:
+    if review not in prospect_context.REVIEW_QUEUES:
         review = "due"
     q = q.strip()[:200]
     rows = _queue_rows(review, q)
@@ -221,6 +255,15 @@ def review_work(request: Request, review: str = "due", q: str = "", prospect_id:
         # An absent selection has no live position. Require an explicit next step.
         next_id = ids[0]
     query = "?" + urlencode({"review": review, "q": q})
+    headers = {"Cache-Control": "no-store"}
+    if position is not None:
+        context["history"] = history_context(request, selected, review_query=query)
+    elif request.headers.get("HX-Target") == "prospect-history" and selected is not None:
+        # A hold or completion removed this record during filtering. Replace the
+        # whole review so stale work forms do not remain active.
+        headers["HX-Redirect"] = (
+            f"/admin/studio/prospects/review-work{query}&prospect_id={selected}"
+        )
     return templates.TemplateResponse(
         request,
         "admin/prospect_review.html",
@@ -230,6 +273,7 @@ def review_work(request: Request, review: str = "due", q: str = "", prospect_id:
             "prospect_id": selected,
             "recorded_handoff": recorded_handoff,
             "review": review,
+            "review_label": prospect_context.REVIEW_QUEUES[review],
             "q": q,
             "review_query": query,
             "queue_url": "/admin/studio/prospects/follow-ups?"
@@ -245,7 +289,7 @@ def review_work(request: Request, review: str = "due", q: str = "", prospect_id:
             "total": len(ids),
             "position": position + 1 if position is not None else None,
         },
-        headers={"Cache-Control": "no-store"},
+        headers=headers,
     )
 
 

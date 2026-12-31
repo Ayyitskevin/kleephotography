@@ -704,8 +704,7 @@ The proposed [sales workbench build specification](SALES-WORKBENCH-SPEC.md)
 expands the next work into review navigation/handoff, history, internal notes,
 Home commitments and outbound reporting. It records current behavior separately
 from planned features, with explicit data, retry, policy and acceptance contracts.
-S1 and the S2 candidate are implemented above/below; continue with S3 unified history after S2 review and merge, one
-slice per PR. The original specification PR #168 changed documentation only.
+See [Reading prospect history](#reading-prospect-history) for S3 and [Outbound reports](#outbound-reports) for S6. The original specification PR #168 changed documentation only.
 
 Specification review (12 November 2026): reconciled current behavior against main
 `0c9a8f0` and the source tables/routes, checked 46 local Markdown links, and ran
@@ -785,6 +784,15 @@ changes from Waiting to Quiet. That is wording only: nothing closes or moves by 
 Each lane is ordered by the same line, and the longest-quiet prospects rise first among
 those with no next step.
 
+**Last incoming reply** on Quick actions, Daily follow-ups and the full
+record uses the date of the most recent incoming reply, conversation or decline.
+Its age counts studio calendar days. Calling a listing agent and talking with
+them counts as a conversation, but only an incoming contact can change this
+date. If none exists the field reads “None recorded.” The editable next step
+suggests a reply only while that prospect belongs in Replies to review.
+After you record an answer, it suggests following up on the conversation.
+No reminder is created until you choose a date and save it.
+
 **What happened?** Dropping or moving a card onto Outreach sent or In conversation
 opens a short form, if a contact could put the card there. Log contact in Quick actions
 opens the same form on any card, which is how second and third tries are recorded. One
@@ -806,3 +814,82 @@ schedules the next one. A pending step that is due has no preselected answer.
 Quick actions can also set a next step when none is pending. Closing a prospect that
 still has one names it. "Review all due" counts what guided review will show, which
 ignores the specialty filter. Without script, the form opens on the board page.
+
+## Reading prospect history
+
+Open **History** on a prospect or during guided review. Choose **Contact** to narrow
+the list to a channel, **Task** to see follow-up changes or **Handoff** to open the
+linked project. **All** restores the full timeline. Filtering never posts a form.
+With HTMX enabled, the history updates in place. Save edits before following a
+full-page link when JavaScript is off.
+
+The newest 50 entries appear first, ordered by the time they were recorded.
+Use **Older entries** to continue or **Newest entries** to refresh. A call entered
+today for last week appears near the top. **Happened on** shows the call date,
+which still determines the last attempt and reply summaries.
+
+Each contact and handoff appears once. The action count covers distinct tasks.
+A single task can have several recorded changes. Only recorded task changes
+appear in history, so a pending action can be visible above it without a
+corresponding scheduling entry. Nothing here sends a message or marks work done.
+
+## Outbound reports
+
+Open **Reports → Outbound** and select the period at the top. Choose a count or
+a channel to see the underlying records. Use **Older** and **Newer** for more
+than 25 entries. Open a business to review its history.
+
+- **Outgoing contacts** counts manual attempts on the day they happened. A call
+  and an email to the same prospect count twice and reach one distinct prospect.
+  This measures recorded activity. It cannot verify delivery.
+- **Inbound responses** counts incoming replies, conversations and “Not interested”.
+  The channel belongs to the response. A phone reply to an email appears under phone.
+- **Reviewed handoffs** counts explicit links made in the studio’s local calendar
+  period. Two prospects can lead to one project. Open the project to check its
+  status. The source comes from the handoff snapshot and stays unknown if absent.
+  Use **View financials** for money. This report assigns no revenue to outreach.
+
+**Today** links to the current counts of due tasks, replies to review and held
+prospects, even when viewing last year. A prospect can have both a due task
+and a reply. Use the links to open the corresponding Daily follow-ups queue.
+Reading the report leaves tasks, contacts and projects unchanged.
+
+## Replies to review
+
+If an agent replies today about a listing you planned to revisit next week,
+open **Replies to review** on the sales board or in **Daily follow-ups**.
+The list shows the oldest replies first, including prospects without a task.
+Choose **Review reply** to check the history, plan work or start an opportunity.
+Use **Back to queue** to keep your search.
+
+Home shows these replies separately from Inbox threads. In **On deck**, a due
+task and a reply from the same prospect share one card. The task keeps its
+place and **Review** opens it with the contact history. Replies from other
+prospects follow due tasks, oldest first. Use **Replies to review** for the
+full list when the eight visible spots are taken. Reading, skipping and
+swiping a prospect card leave tasks and contact records alone.
+
+The board count uses the current text search across all specialties. It includes
+each eligible prospect once, even beyond the visible card limit. Eligibility
+comes from the latest contact by the day it happened. For same-day contacts,
+the last one entered wins. Incoming replies and conversations qualify. Holds,
+project handoffs, “Not a fit”, “Not interested” and “Other” stay out. Individual
+channel restrictions remain visible.
+
+This list reflects manual records. Opening a reply or preparing a draft leaves
+it in the queue. Record an outgoing contact only after it happens. When that is
+the newest entry the prospect leaves this view, even if the attempt went to
+voicemail. Decide separately whether to keep or change the original follow-up.
+The outbound report still counts historical responses, including declines.
+
+## Checking a recipient before drafting
+
+The board’s **Quick actions**, **Daily follow-ups** and guided review explain
+when you need to check a prospect before drafting. In **Message drafts**, email
+needs a saved prospect email address and text needs a saved phone number.
+Channel exclusions and holds still apply. A missing recipient, a declined
+response or a “Not a fit” qualification leaves saved drafts available to review.
+
+If preferences change while preparing a draft, review the notice and choose an
+available channel explicitly. A phone number alone does not establish permission
+to text. Preparing a draft never sends it or records a contact.

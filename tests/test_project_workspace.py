@@ -1,0 +1,265 @@
+"""The admin workspace uses explicit project relationships and confirmed bookings."""
+
+import datetime as dt
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import config, db
+from app.admin import studio
+from app.main import app
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture
+def job(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "workspace.db")
+    monkeypatch.setattr(config, "TIMEZONE", "America/New_York")
+    monkeypatch.setattr(studio, "_today", lambda: dt.date(2026, 12, 30))
+    db.migrate()
+    cid = db.run("INSERT INTO clients(name,email) VALUES ('Agent','agent@example.test')")
+    pid = db.run(
+        "INSERT INTO projects(client_id,title,shoot_date) VALUES (?,'Oak Street','2031-07-01')",
+        (cid,),
+    )
+    et = db.run("INSERT INTO event_types(slug,name) VALUES ('re-workspace','Listing stills')")
+    client = TestClient(app, client=("192.0.2.54", 50000))
+    url = f"/admin/studio/projects/{pid}"
+    assert client.get(url, follow_redirects=False).status_code in (302, 303, 401, 403)
+    assert (
+        client.post(
+            "/admin/login", data={"password": config.ADMIN_PASSWORD}, follow_redirects=False
+        ).status_code
+        == 303
+    )
+    yield client, url, cid, pid, et
+    client.close()
+
+
+def _booking(cid, pid, et, address, day, status="confirmed"):
+    return db.run(
+        """INSERT INTO bookings
+         (client_id,project_id,event_type_id,venue_address,status,start_utc,end_utc,token,name,email,
+          dish_count,parking_notes,onsite_contact,style_refs,notes)
+         VALUES (?,?,?,?,?,?,?,lower(hex(randomblob(16))),'Agent','agent@example.test',
+         '3 bedrooms','Side gate','Ask Sam','<b>Reference</b>','Exterior first')""",
+        (cid, pid, et, address, status, day + " 13:00:00", day + " 15:00:00"),
+    )
+
+
+def test_workspace_separates_project_date_from_confirmed_booking(job):
+    client, url, cid, pid, et = job
+    other = db.run("INSERT INTO clients(name) VALUES ('Other agent')")
+    _booking(cid, pid, et, "Cancelled house", "2099-06-01", "cancelled")
+    _booking(cid, pid, et, "Pending house", "2099-06-02", "pending_payment")
+    _booking(other, pid, et, "Other client house", "2099-06-03")
+    _booking(cid, None, et, "Unlinked house", "2099-06-04")
+    page = client.get(url)
+    assert page.status_code == 200
+    assert "Project date" in page.text and "2031-07-01" in page.text
+    assert "No upcoming confirmed booking" in page.text
+    assert not page.context["workspace"]["visits"]
+    assert all(
+        a not in page.text
+        for a in ("Cancelled house", "Pending house", "Other client house", "Unlinked house")
+    )
+
+
+def test_visit_order_local_display_and_intake(job):
+    client, url, cid, pid, et = job
+    _booking(cid, pid, et, "Later house", "2099-09-03")
+    first = _booking(cid, pid, et, "First house", "2099-07-01")
+    _booking(None, pid, et, "Previous house", "2020-01-01")
+    page = client.get(url)
+    assert [v["venue_address"] for v in page.context["workspace"]["visits"]] == [
+        "First house",
+        "Later house",
+    ]
+    assert "Previous house" in page.text and "Last booking" in page.text
+    assert "9:00 AM EDT" in page.text
+    assert "Size &amp; rooms" in page.text and "3 bedrooms" in page.text
+    assert "Side gate" in page.text and "Ask Sam" in page.text and "Exterior first" in page.text
+    assert "&lt;b&gt;Reference&lt;/b&gt;" in page.text and "<b>Reference</b>" not in page.text
+    assert db.one("SELECT token FROM bookings WHERE id=?", (first,))["token"] not in page.text
+    assert page.context["workspace"]["action"]["url"] == "#project-shots"
+
+
+def test_exact_conversation_and_task_links_without_side_effects(job):
+    client, url, cid, pid, et = job
+    _booking(cid, pid, et, "The house", "2099-07-01")
+    iid = db.run(
+        """INSERT INTO inquiries(name,email,message,converted_at,converted_client_id,converted_project_id)
+        VALUES ('Agent','agent@example.test','Listing brief',datetime('now'),?,?)""",
+        (cid, pid),
+    )
+    db.run("""INSERT INTO inquiries(name,email,message)
+            VALUES ('Agent','agent@example.test','Private other job')""")
+    db.run(
+        """INSERT INTO messages(inquiry_id,direction,channel,body) VALUES (?,'in','sms','New access window')""",
+        (iid,),
+    )
+    for title, due, done in [
+        ("Later", None, 0),
+        ("Done", "2026-01-01", 1),
+        ("Check access", "2026-12-29", 0),
+    ]:
+        tid = db.run(
+            "INSERT INTO tasks(project_id,title,due_date,done) VALUES (?,?,?,?)",
+            (pid, title, due, done),
+        )
+    before = db.one("SELECT COUNT(*) FROM audit_log")[0]
+    for _ in range(2):
+        page = client.get(url)
+        ws = page.context["workspace"]
+        assert ws["task"]["total"] == 2 and ws["task"]["id"] == tid
+        assert ws["action"]["url"] == f"/admin/tasks#task-{tid}"
+        assert "Overdue" in page.text and "Check access" in page.text
+        assert "Listing brief" in page.text and "New access window" in page.text
+        assert "Private other job" not in page.text
+        assert f"/admin/inbox?tab=archived&amp;sel={iid}" in page.text
+    assert f'id="task-{tid}"' in client.get("/admin/tasks").text
+    assert client.get(f"/admin/inbox?tab=archived&sel={iid}").context["active"]["id"] == iid
+    assert db.one("SELECT COUNT(*) FROM audit_log")[0] == before
+    assert db.one("SELECT COUNT(*) FROM messages")[0] == 1
+    assert db.one("SELECT done FROM tasks WHERE id=?", (tid,))[0] == 0
+    db.run("UPDATE inquiries SET converted_project_id=NULL WHERE id=?", (iid,))
+    assert "Listing brief" not in client.get(url).text
+
+
+def test_gallery_failures_take_priority_and_read_only_links_work_in_both_themes(job, monkeypatch):
+    client, url, cid, pid, et = job
+    _booking(cid, pid, et, "Listing", "2099-09-01")
+    gallery = db.run(
+        """INSERT INTO galleries(slug,title,pin,client_id)
+        VALUES ('workspace-example','Review gallery','',?)""",
+        (cid,),
+    )
+    db.run("UPDATE projects SET gallery_id=? WHERE id=?", (gallery, pid))
+    db.run(
+        """INSERT INTO assets(gallery_id,kind,filename,stored,status)
+           VALUES (?,'photo','kitchen.jpg','kitchen.jpg','failed')""",
+        (gallery,),
+    )
+    for enabled in (True, False):
+        monkeypatch.setattr(config, "SCREENING_ROOM", enabled)
+        page = client.get(url)
+        assert page.context["workspace"]["action"] == {
+            "label": "Review failed files",
+            "url": f"/admin/galleries/{gallery}",
+        }
+        assert "Review failed files" in page.text
+    assert db.one("SELECT status FROM assets WHERE gallery_id=?", (gallery,))[0] == "failed"
+
+
+def test_home_keeps_two_confirmed_visits_and_deduplicates_the_project_date(job):
+    client, url, cid, pid, et = job
+    db.run("UPDATE projects SET shoot_date='2026-12-31' WHERE id=?", (pid,))
+    _booking(cid, pid, et, "Daytime visit", "2026-12-31")
+    twilight = _booking(None, pid, et, "", "2027-01-01")
+    db.run(
+        """UPDATE bookings SET start_utc='2027-01-01 00:00:00', end_utc='2027-01-01 01:00:00',
+              notes='AERIAL PASS' WHERE id=?""",
+        (twilight,),
+    )
+    page = client.get("/admin/home")
+    assert page.context["confirmed_n"] == 2 and page.context["upcoming_n"] == 0
+    cards = page.context["horizon_shoots"]
+    assert [(c["day"], c["days_out"], c["aerial"]) for c in cards] == [
+        (31, 1, False),
+        (31, 1, True),
+    ]
+    assert [c["url"] for c in cards] == [url + "#job-heading"] * 2
+    assert page.context["mini_cal"]["shoot_days"] == {31}
+    assert "2 confirmed visits" in page.text and "7:00 PM EST" in page.text
+    assert "Property address missing" in page.text
+    assert "Side gate" not in page.text and "Ask Sam" not in page.text
+    assert not db.one("SELECT 1 FROM jobs")
+
+
+def test_home_does_not_infer_booking_or_aerial_from_other_rows(job):
+    client, _, cid, pid, et = job
+    db.run("UPDATE projects SET shoot_date='2026-12-31' WHERE id=?", (pid,))
+    cancelled = _booking(cid, pid, et, "", "2026-12-31", "cancelled")
+    db.run("UPDATE bookings SET notes='AERIAL PASS' WHERE id=?", (cancelled,))
+    _booking(cid, pid, et, "", "2026-12-31", "pending_payment")
+    _booking(cid, pid, et, "", "2027-01-06")
+    _booking(cid, pid, et, "", "2027-01-13")
+    _booking(cid, pid, et, "", "2027-01-14")
+    page = client.get("/admin/home")
+    assert page.context["confirmed_n"] == 2 and page.context["upcoming_n"] == 1
+    cards = page.context["horizon_shoots"]
+    assert [row["days_out"] for row in cards] == [1, 7]
+    assert cards[0]["start_utc"] is None and not any(row["aerial"] for row in cards)
+    assert "1 project date without a matching visit" in page.text
+    assert "Aerial Pass" not in page.text
+
+
+def test_home_unlinked_and_conflicting_bookings_have_distinct_review_destinations(job):
+    client, url, cid, pid, et = job
+    other = db.run("INSERT INTO clients(name) VALUES ('Other agent')")
+    _booking(other, pid, et, "", "2026-12-30")
+    unlinked = _booking(None, None, et, "", "2026-12-31")
+    _booking(cid, None, et, "", "2027-01-01")
+    page = client.get("/admin/home")
+    rows = page.context["horizon_shoots"]
+    assert page.context["confirmed_n"] == 3
+    assert all(r["id"] is None and r["title"] == "Listing stills" for r in rows)
+    assert [r["url"] for r in rows] == [
+        "/admin/scheduling/bookings",
+        f"/admin/scheduling/booking/{unlinked}/link",
+        "/admin/scheduling/bookings",
+    ]
+    assert url not in [r["url"] for r in rows]
+    assert page.context["mini_cal"]["shoot_days"] == {30, 31}
+
+
+def test_home_boundaries_follow_studio_midnights_across_dst(job, monkeypatch):
+    client, _, cid, pid, et = job
+    monkeypatch.setattr(studio, "_today", lambda: dt.date(2027, 3, 13))
+    for start in (
+        "2027-03-13 04:59:59",
+        "2027-03-13 05:00:00",
+        "2027-03-21 03:59:59",
+        "2027-03-21 04:00:00",
+        "2027-03-28 03:59:59",
+        "2027-03-28 04:00:00",
+    ):
+        bid = _booking(cid, pid, et, "", start[:10])
+        db.run(
+            "UPDATE bookings SET start_utc=?,end_utc=datetime(?, '+1 hour') WHERE id=?",
+            (start, start, bid),
+        )
+    page = client.get("/admin/home")
+    assert page.context["confirmed_n"] == 4
+    assert [r["days_out"] for r in page.context["horizon_shoots"]] == [0, 7]
+    assert page.context["mini_cal"]["shoot_days"] == {12, 13, 20, 21, 27, 28}
+
+
+def test_listing_intake_hints_are_per_visit_and_never_imply_clearance(job):
+    client, url, cid, pid, et = job
+    _booking(cid, pid, et, "Daytime listing", "2099-06-01")
+    evening = _booking(None, pid, et, "  ", "2099-06-02")
+    db.run(
+        """UPDATE bookings SET onsite_contact='  ', parking_notes='', notes='Check the gate'
+           WHERE id=?""",
+        (evening,),
+    )
+    _booking(cid, pid, et, "", "2020-06-07")
+    page = client.get(url)
+    daytime, twilight = page.context["workspace"]["visits"]
+    assert not daytime["missing_intake"]
+    assert twilight["missing_intake"] == [
+        "property address",
+        "access or parking notes",
+        "on-site contact",
+    ]
+    assert page.text.count("Not recorded for this visit") == 1
+    assert "Check the gate" in page.text
+    assert "Access confirmed" not in page.text
+    assert not db.one("SELECT 1 FROM tasks")
+    assert not db.one("SELECT 1 FROM jobs")
+    db.run("UPDATE event_types SET slug='pl-portrait' WHERE id=?", (et,))
+    portrait = client.get(url)
+    assert "Not recorded for this visit" not in portrait.text
+    assert "Property address" not in portrait.text

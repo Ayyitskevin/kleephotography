@@ -29,6 +29,10 @@ without an integration in between.
   video scrubs properly, and AVIF/WebP served to browsers that ask for it.
 - **Content delivery portal** — a per-client hub with social crops, brand kits, and usage
   and licensing rights.
+- **Studio schedule** — Home lists each confirmed visit in studio time through
+  the next seven days. A project date is labeled separately when it has no matching
+  visit that day. Use the visit to open the job or review an unlinked booking.
+  The headline counts through 14 days ahead and the calendar marks the whole month.
 - **Studio (the money side)** — proposals become contracts become Stripe invoices, with
   deposit/balance math and recurring-retainer plans that *draft* monthly work rather than
   auto-charging for it.
@@ -48,6 +52,9 @@ modular-monolith direction, current sales boundaries and the next bounded slices
 The [sales workbench specification](ops/SALES-WORKBENCH-SPEC.md) defines the proposed
 review, history, quick-note, Home and reporting features, with data contracts and
 an incremental PR sequence.
+The [project closeout specification](ops/PROJECT-CLOSEOUT-SPEC.md) proposes how to
+deliver a gallery, protect remaining visits and workflow tasks, and start a new
+listing for a returning client.
 
 Three audiences, one process, one SQLite file:
 

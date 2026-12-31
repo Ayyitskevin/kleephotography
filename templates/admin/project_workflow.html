@@ -1,0 +1,66 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Workflow · {{ p.title }} · Mise{% endblock %}
+{% block topbar %}
+<header class="admin-topbar pgtop">
+  <div class="pgtop-lead">
+    <h1>{{ p.title }}</h1>
+    <p class="pgtop-sub">{{ p.client_name }} · Task workflow</p>
+  </div>
+  <div class="pgtop-actions">
+    <a class="pgtop-link" href="/admin/studio/projects/{{ p.id }}">Project</a>
+    <a class="pgtop-link" href="/admin/workflows">Workflows</a>
+    <a class="pgtop-link" href="/admin/tasks">Task board &rarr;</a>
+  </div>
+</header>
+{% endblock %}
+{% block admin_body %}
+<main class="admin-main">
+  <section class="panel">
+    <div class="panel-head"><h2>{% if saved %}{{ presets[saved.specialty][0] }} · {{ 'Active' if saved.enabled else 'Paused' }}{% else %}Workflow off{% endif %}</h2></div>
+    <p>These are private tasks. Clients receive no messages and billing stays unchanged.</p>
+    {% if saved and saved.last_run_at %}<p class="muted">Last checked {{ saved.last_run_at|localtime }}</p>{% endif %}
+    {% if saved and saved.enabled %}
+    <form method="post" action="/admin/workflows/{{ p.id }}">
+      <input type="hidden" name="revision" value="{{ saved.revision }}">
+      <p>Pausing removes open workflow tasks. Resuming restores eligible steps. Completed and skipped steps stay that way.</p>
+      <button class="sr-btn sr-btn--ghost" name="action" value="pause">Pause workflow</button>
+    </form>
+    {% endif %}
+  </section>
+  {% if closed %}
+  <p>Workflows pause when you close or archive a project. Reopen this project to configure a workflow.</p>
+  {% else %}
+  <section class="panel">
+    <div class="panel-head"><h2>Choose a preset</h2></div>
+    <p style="display:flex;flex-wrap:wrap;gap:.5rem">{% for key, preset in presets.items() %}
+      <a class="sr-btn sr-btn--ghost" href="/admin/workflows/{{ p.id }}?specialty={{ key }}">{{ preset[0] }}</a>
+    {% endfor %}</p>
+    <form method="get" action="/admin/workflows/{{ p.id }}" class="stack-form">
+      <input type="hidden" name="specialty" value="{{ options.specialty }}">
+      <label>Prep · days before shoot <input name="prep_days" type="number" min="0" max="30" required value="{{ options.prep_days }}"></label>
+      <label>Editing · days after shoot <input name="edit_days" type="number" min="0" max="90" required value="{{ options.edit_days }}"></label>
+      <label>Follow-up · days after shoot <input name="followup_days" type="number" min="0" max="120" required value="{{ options.followup_days }}"></label>
+      <div><button class="sr-btn sr-btn--ghost">Update preview</button></div>
+    </form>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Preview · {{ presets[options.specialty][0] }}</h2></div>
+    <p>{{ options.prep_days }} days before · {{ options.edit_days }} days after · {{ options.followup_days }} days after</p>
+    {% for row in rows %}
+    <p><strong>{{ row.due_date }}</strong> · {{ row.title }} · {{ row.state }}</p>
+    {% else %}
+    <p>Waiting for a confirmed booking linked to this project. Each visit will add these tasks.</p>
+    <ol>{% for title in presets[options.specialty][2] %}<li>{{ title }}</li>{% endfor %}</ol>
+    {% endfor %}
+    <p class="muted">Dates follow the studio time zone. Rescheduling moves open tasks on the next check. Cancelling removes them. Deleting a task skips that step for the visit.</p>
+    <form method="post" action="/admin/workflows/{{ p.id }}">
+      <input type="hidden" name="revision" value="{{ saved.revision if saved else 0 }}">
+      {% for key in ('specialty','prep_days','edit_days','followup_days') %}
+      <input type="hidden" name="{{ key }}" value="{{ options[key] }}">
+      {% endfor %}
+      <button class="sr-btn" name="action" value="enable">{{ 'Apply preview' if saved and saved.enabled else 'Enable workflow' }}</button>
+    </form>
+  </section>
+  {% endif %}
+</main>
+{% endblock %}

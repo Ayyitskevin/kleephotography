@@ -15,6 +15,7 @@ from .. import (
     clients,
     config,
     db,
+    gallery_mail,
     jobs,
     outreach,
     platekit,
@@ -27,8 +28,9 @@ from ..redirects import redirect_local
 from ..render import templates
 from ..safe_path import path_within
 from ..sales import inquiries, rules
-from . import common, studio_context
+from . import closeout, common, studio_context
 from .lookups import PROJECT_STATUSES, get_client, get_project
+from .project_context import client_projects, workspace
 from .studio_context import _studio_context
 
 # Re-exported for tests that import the helper from this module.
@@ -67,7 +69,9 @@ def studio_clients(request: Request):
 
 @router.get("", response_class=HTMLResponse)
 def studio_home(request: Request):
-    return templates.TemplateResponse(request, "admin/studio.html", _studio_context(request))
+    context = _studio_context(request)
+    context["stranded"] = closeout.recovery()
+    return templates.TemplateResponse(request, "admin/studio.html", context)
 
 
 @router.get("/activity", response_class=HTMLResponse)
@@ -200,9 +204,7 @@ def inquiry_to_quote(
 @router.get("/clients/{client_id}", response_class=HTMLResponse)
 def client_detail(request: Request, client_id: int):
     c = get_client(client_id)
-    projects = db.all_(
-        "SELECT * FROM projects WHERE client_id=? ORDER BY created_at DESC", (client_id,)
-    )
+    projects = client_projects(client_id)
     portal = db.one("SELECT * FROM portals WHERE client_id=?", (client_id,))
     galleries = db.all_(
         """SELECT g.id, g.title, g.published, g.slug,
@@ -343,6 +345,7 @@ def client_detail(request: Request, client_id: int):
             "totals": totals,
             "money": money,
             "platekit": platekit_packs,
+            "submission_id": _project_form_id(c),
             "blockers": _client_blockers(client_id),
             "outreach": outreach.read_index(_today().isoformat())["clients"].get(client_id),
             "prospect_sources": db.all_(
@@ -557,10 +560,83 @@ def toggle_portal(client_id: int, published: bool = Form(False)):
     return redirect_local(f"/admin/studio/clients/{client_id}")
 
 
+def _project_form_id(c):
+    # Bind this form to the selected client, including changes of identity
+    # between tabs. Do not create a draft or a receipt on a GET.
+    return security.sign(f"new-project:{_client_key(c)}:{security.new_slug(32)}")
+
+
+def _client_key(c):
+    return rules.command_digest({key: c[key] for key in ("id", "name", "email", "created_at")})
+
+
+@router.get("/clients/{client_id}/projects/new", response_class=HTMLResponse)
+def new_project(request: Request, client_id: int):
+    c = get_client(client_id)
+    active = client_projects(client_id, active_only=True)
+    return templates.TemplateResponse(
+        request,
+        "admin/new_project.html",
+        {
+            "c": c,
+            "active": active,
+            "submission_id": _project_form_id(c),
+        },
+    )
+
+
+def _insert_project(con, client_id, title):
+    if not title:
+        raise HTTPException(422, "Enter a project title.")
+    return con.execute(
+        "INSERT INTO projects (client_id,title) VALUES (?,?)", (client_id, title)
+    ).lastrowid
+
+
+@router.post("/clients/{client_id}/projects/new")
+def submit_project(
+    client_id: int, title: str = Form(..., max_length=240), submission_id: str = Form(...)
+):
+    title = title.strip()
+    digest = rules.command_digest(dict(client_id=client_id, title=title))
+    with db.tx() as con:
+        c = con.execute("SELECT * FROM clients WHERE id=?", (client_id,)).fetchone()
+        if not c:
+            raise HTTPException(404, "Client no longer available.")
+        value = security.unsign(submission_id)
+        if not isinstance(value, str) or not value.startswith(f"new-project:{_client_key(c)}:"):
+            raise HTTPException(409, "Client changed or form expired. Review the client again.")
+        receipt = con.execute(
+            "SELECT * FROM project_submissions WHERE submission_id=?", (submission_id,)
+        ).fetchone()
+        if receipt:
+            pid = receipt["project_id"]
+            if (
+                receipt["input_digest"] != digest
+                or not con.execute(
+                    "SELECT 1 FROM projects WHERE id=? AND client_id=?", (pid, client_id)
+                ).fetchone()
+            ):
+                raise HTTPException(
+                    409, "This form was used. Review the client before starting another project."
+                )
+        else:
+            pid = _insert_project(con, client_id, title)
+            con.execute(
+                """INSERT INTO project_submissions(submission_id,input_digest,project_id)
+                           VALUES (?,?,?)""",
+                (submission_id, digest, pid),
+            )
+            audit.log(con, "project", pid, "create_project", diff={"client_id": client_id})
+    return RedirectResponse(f"/admin/studio/projects/{pid}?setup=1", status_code=303)
+
+
 @router.post("/clients/{client_id}/projects")
 def create_project(client_id: int, title: str = Form(...)):
+    # Keep the original title-only endpoint for existing integrations.
     get_client(client_id)
-    pid = db.run("INSERT INTO projects (client_id, title) VALUES (?,?)", (client_id, title.strip()))
+    with db.tx() as con:
+        pid = _insert_project(con, client_id, title.strip())
     log.info("project %s created for client %s", pid, client_id)
     return RedirectResponse(f"/admin/studio/projects/{pid}", status_code=303)
 
@@ -572,7 +648,13 @@ def _delivery_check(p) -> dict | None:
     Shared by project_detail and the self-updating fragment below."""
     if not p["gallery_id"]:
         return None
-    g = db.one("SELECT * FROM galleries WHERE id=?", (p["gallery_id"],))
+    g = db.one(
+        """SELECT g.* FROM galleries g WHERE g.id=?
+           AND (g.client_id IS NULL OR g.client_id=?)
+           AND (g.project_id IS NULL OR g.project_id=?)
+           AND NOT EXISTS(SELECT 1 FROM projects x WHERE x.gallery_id=g.id AND x.id<>?)""",
+        (p["gallery_id"], p["client_id"], p["id"], p["id"]),
+    )
     if not g:
         return None
     counts = db.one(
@@ -611,21 +693,14 @@ def _delivery_check(p) -> dict | None:
     }
 
 
-def _project_stock_chip(project_id: int) -> str:
-    """Film-stock billing for the project header, derived from the newest
-    booking's event-type slug prefix (re-/pl-/fb-). Empty when the project has
-    no booking — nothing is invented."""
-    bk = db.one(
-        """SELECT et.slug AS et_slug FROM bookings b
-           JOIN event_types et ON et.id = b.event_type_id
-           WHERE b.project_id=? AND b.status != 'cancelled'
-           ORDER BY b.id DESC LIMIT 1""",
-        (project_id,),
-    )
-    if not bk:
+def _project_stock_chip(job: dict) -> str:
+    """Use the same confirmed appointment as the workspace, or the last one."""
+    booking = job["visits"][0] if job["visits"] else job["previous"]
+    if not booking:
         return ""
-    slug = bk["et_slug"] or ""
-    key = "re" if slug.startswith("re-") else ("pl" if slug.startswith("pl-") else "fb")
+    key = booking["slug"].partition("-")[0]
+    if key not in specialties.SPECIALTIES:
+        return ""
     m = specialties.SPECIALTIES[key]
     return f"{m['stock']} — {m['screen_name']}"
 
@@ -657,7 +732,12 @@ def project_detail(request: Request, project_id: int):
     emails = db.all_(
         "SELECT * FROM emails_log WHERE project_id=? ORDER BY created_at DESC", (project_id,)
     )
-    galleries = db.all_("SELECT id, title FROM galleries ORDER BY created_at DESC")
+    history = gallery_mail.workspace(p)
+    galleries = [
+        g
+        for g in db.all_("SELECT id, title FROM galleries ORDER BY created_at DESC")
+        if g["id"] not in history["disputed"]
+    ]
     plans = db.all_(
         "SELECT id, title, total_cents, anchor_day, active, last_run_period "
         "FROM recurring_plans WHERE project_id=? AND deleted_at IS NULL "
@@ -686,6 +766,9 @@ def project_detail(request: Request, project_id: int):
            WHERE tr.project_id=? ORDER BY tr.created_at DESC""",
         (project_id,),
     )
+    today = _today().isoformat()
+    delivery = _delivery_check(p)
+    job = workspace(p, today, delivery)
     return templates.TemplateResponse(
         request,
         "admin/project.html",
@@ -705,9 +788,11 @@ def project_detail(request: Request, project_id: int):
             "statuses": PROJECT_STATUSES,
             "base_url": config.BASE_URL,
             "payments": payments,
-            "delivery": _delivery_check(p),
-            "stock_chip": _project_stock_chip(project_id),
-            "outreach": outreach.read_index(_today().isoformat())["clients"].get(p["client_id"]),
+            "delivery": delivery,
+            "gallery_history": history,
+            "workspace": job,
+            "stock_chip": _project_stock_chip(job),
+            "outreach": outreach.read_index(today)["clients"].get(p["client_id"]),
             "prospect_sources": db.all_(
                 "SELECT h.*,pr.business,t.id AS pending_task_id,t.title AS pending_title,t.due_date AS pending_due "
                 "FROM prospect_handoffs h JOIN prospects pr ON pr.id=h.prospect_id "
@@ -884,8 +969,56 @@ def request_testimonial(project_id: int, gallery_id: int | None = Form(None)):
     return redirect_local(f"/admin/studio/projects/{project_id}")
 
 
+def _review_redirect(request, pid, status):
+    url = f"/admin/studio/projects/{pid}/closeout?status={status}"
+    if request.headers.get("hx-request") == "true":
+        return HTMLResponse(headers={"HX-Redirect": url})
+    return RedirectResponse(url, status_code=303)
+
+
+def _review(con, p, status):
+    return closeout.review(con, p, status, con.execute("SELECT datetime('now')").fetchone()[0])
+
+
+@router.get("/projects/{project_id}/closeout", response_class=HTMLResponse)
+def review_closeout(request: Request, project_id: int, status: str = "project_closed"):
+    with db.tx() as con:
+        p = closeout.project(con, project_id)
+        context = _review(con, p, status)
+    return templates.TemplateResponse(request, "admin/closeout.html", context)
+
+
+@router.post("/projects/{project_id}/closeout")
+def confirm_closeout(
+    request: Request,
+    project_id: int,
+    status: str = Form(...),
+    review_key: str = Form(""),
+    ack: str = Form(""),
+):
+    with db.tx() as con:
+        p = closeout.project(con, project_id)
+        context = _review(con, p, status)
+        if (
+            status != p["status"]
+            and review_key == context["key"]
+            and not context["blocked"]
+            and (not context["warnings"] or ack == "yes")
+        ):
+            con.execute(
+                "UPDATE projects SET status=?,stage_changed_at=datetime('now') WHERE id=?",
+                (status, project_id),
+            )
+            _audit_stage_move(con, project_id, p["status"], status)
+            closeout.pause(con, project_id)
+            return RedirectResponse(f"/admin/studio/projects/{project_id}", status_code=303)
+    context["stale"] = True
+    return templates.TemplateResponse(request, "admin/closeout.html", context, status_code=409)
+
+
 @router.post("/projects/{project_id}")
 def update_project(
+    request: Request,
     project_id: int,
     title: str = Form(...),
     status: str = Form(...),
@@ -893,11 +1026,36 @@ def update_project(
     gallery_id: int | None = Form(None),
     notion_page_id: str = Form(""),
     shoot_date: str = Form(""),
+    edit_key: str = Form(""),
 ):
-    old_status = get_project(project_id)["status"]
     if status not in PROJECT_STATUSES:
         raise HTTPException(status_code=400, detail="bad status")
     with db.tx() as con:
+        current = closeout.project(con, project_id)
+        old_status = current["status"]
+        if edit_key and edit_key != rules.command_digest(dict(current)):
+            raise HTTPException(
+                409, "Project changed. Return to your edits and review the project again."
+            )
+        if status in closeout.DESTINATIONS and old_status != status:
+            edits = dict(
+                title=title.strip(),
+                notes=notes.strip() or None,
+                gallery_id=gallery_id,
+                notion_page_id=notion_page_id.strip() or None,
+                shoot_date=shoot_date.strip() or None,
+            )
+            if any((current[k] or None) != v for k, v in edits.items()):
+                context = _review(con, current, status)
+                context["edits"] = edits
+                context["edit_key"] = rules.command_digest(dict(current))
+                context["galleries"] = con.execute(
+                    "SELECT id,title FROM galleries ORDER BY created_at DESC"
+                ).fetchall()
+                return templates.TemplateResponse(
+                    request, "admin/closeout.html", context, status_code=409
+                )
+            return _review_redirect(request, project_id, status)
         _gate_retainer_paid(con, project_id, old_status, status)
         con.execute(
             """UPDATE projects SET title=?, status=?, notes=?, gallery_id=?,
@@ -982,10 +1140,13 @@ def move_project_status(request: Request, project_id: int, status: str = Form(..
     """Kanban quick-move: change only a project's pipeline stage. The full project
     form (update_project) still owns title/notes/gallery edits; this is the
     board's drag-to-column equivalent — one field, one write, back to the board."""
-    old_status = get_project(project_id)["status"]
     if status not in PROJECT_STATUSES:
         raise HTTPException(status_code=400, detail="bad status")
     with db.tx() as con:
+        current = closeout.project(con, project_id)
+        old_status = current["status"]
+        if status in closeout.DESTINATIONS and old_status != status:
+            return _review_redirect(request, project_id, status)
         _gate_retainer_paid(con, project_id, old_status, status)
         con.execute(
             """UPDATE projects SET status=?,

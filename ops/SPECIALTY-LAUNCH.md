@@ -48,6 +48,17 @@ intake labels for slugs starting `re-`, portrait labels for `pl-`, and the
 original F&B intake for everything else (legacy event types keep working
 unchanged).
 
+On the admin project page, expand each later visit to review its own intake.
+For a listing, the workspace flags blank address, access or parking notes and
+on-site contact fields. These fields are optional. Check arrangements directly
+with the agent, even when notes are present.
+
+With a workflow enabled, **Open prep task** goes to that visit's outstanding
+task. A reschedule keeps the same task. If two confirmed bookings claim one
+original visit, review the schedule before relying on the task board. The
+workspace omits the ambiguous link. Viewing the project never enrolls it in
+a workflow or creates a task.
+
 Suggested setup (durations/buffers are starting points — adjust to taste):
 
 | Field | Real Estate | Portrait session | F&B shoot |

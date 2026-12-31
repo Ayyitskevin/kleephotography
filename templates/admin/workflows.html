@@ -1,0 +1,30 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Workflows · Mise{% endblock %}
+{% block topbar %}
+<header class="admin-topbar pgtop">
+  <div class="pgtop-lead">
+    <h1>Workflows</h1>
+    <p class="pgtop-sub">Internal tasks for confirmed shoots · No client messages</p>
+  </div>
+  <div class="pgtop-actions"><a class="pgtop-link" href="/admin/tasks">Task board &rarr;</a></div>
+</header>
+{% endblock %}
+{% block admin_body %}
+<main class="admin-main">
+  <section class="panel">
+    <div class="panel-head"><h2>Project workflows</h2></div>
+    <p>Choose a project to preview its schedule. Each workflow runs when you enable it and on the studio scheduler.</p>
+    {% for project in projects %}
+    <article>
+      <h3><a href="/admin/workflows/{{ project.id }}">{{ project.title }} &rarr;</a></h3>
+      <p>{{ project.name }} · {% if project.enabled is none %}Off{% else %}
+        {{ presets[project.specialty][0] }} · {{ "Active" if project.enabled else "Paused" }} · {{ project.open_count }} open
+        {% if project.last_run_at %} · Last checked {{ project.last_run_at|localtime }}{% endif %}
+        {% endif %}</p>
+    </article>
+    {% else %}
+    <p>No active projects. <a href="/admin/studio">Open Studio &rarr;</a></p>
+    {% endfor %}
+  </section>
+</main>
+{% endblock %}

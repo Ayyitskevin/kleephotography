@@ -1,0 +1,56 @@
+import { expect } from '@playwright/test';
+import { test, scan } from './helpers.mjs';
+
+test('Repeat client can review both shoots before starting a separate job', async ({ page }, info) => {
+  await page.goto('/admin/login');
+  await page.getByLabel('Password', { exact: true }).fill('test-pw');
+  await page.getByRole('button', { name: 'Take the deck' }).click();
+  await expect(page).toHaveURL(/\/admin\/home$/);
+
+  // server.py seeds the desktop and mobile clients, in that order.
+  const client = info.project.name === 'desktop' ? 1 : 2;
+  const title = info.project.name + ' Existing opportunity';
+  await page.goto('/admin/studio/clients/' + client);
+  const row = page.getByRole('row').filter({ hasText: title });
+  await expect(row).toContainText('May 8, 2099 · 10:00 AM EDT');
+  await expect(row).toContainText('1 more confirmed');
+  await page.getByRole('link', { name: /New project for this client/ }).click();
+  await expect(page.getByRole('listitem').filter({ hasText: title })).toContainText('1 more confirmed');
+  await expect(page.getByLabel('Project title')).toHaveValue('');
+  await scan(page, info, 'repeat-client-choice');
+
+  await page.getByRole('link', { name: title, exact: true }).press('Enter');
+  await expect(page).toHaveURL(/\/projects\/\d+#job-heading$/);
+  await expect(page.locator('.sr-job')).toContainText('7:00 PM');
+  await page.goBack();
+  await page.getByRole('link', { name: /Start a separate project/i }).click();
+  await expect(page.locator('#separate-job')).toBeFocused();
+  await expect(page.getByLabel('Project title')).toHaveValue('');
+});
+
+test('The later listing visit opens its own prep task', async ({ page }, info) => {
+  await page.goto('/admin/login');
+  await page.getByLabel('Password', { exact: true }).fill('test-pw');
+  await page.getByRole('button', { name: 'Take the deck' }).click();
+  await expect(page).toHaveURL(/\/admin\/home$/);
+  const project = info.project.name === 'desktop' ? 1 : 2;
+  await page.goto('/admin/studio/projects/' + project);
+  const workspace = page.locator('.sr-job');
+  await expect(workspace.getByRole('link', { name: /Open prep task/ })).toHaveCount(0);
+  await page.getByRole('link', { name: /Review workflow/ }).click();
+  await page.getByRole('button', { name: 'Enable workflow' }).click();
+  await expect(page.getByRole('button', { name: 'Pause workflow' })).toBeVisible();
+  await page.getByRole('link', { name: 'Project', exact: true }).click();
+  const first = workspace.getByRole('link', { name: /Review prep task/ });
+  await expect(first).toBeVisible();
+  const later = workspace.locator('details').filter({ hasText: '7:00 PM' });
+  await expect(later.locator('summary')).toContainText('Check listing details');
+  await later.locator('summary').press('Enter');
+  await expect(later).toContainText('property address, access or parking notes, on-site contact');
+  const task = later.getByRole('link', { name: /Open prep task/ });
+  const href = await task.getAttribute('href');
+  expect(href).toMatch(/^\/admin\/tasks#task-\d+$/);
+  expect(href).not.toBe(await first.getAttribute('href'));
+  await task.press('Enter');
+  await expect(page.locator(href.slice(href.indexOf('#')))).toContainText('Confirm property access');
+});

@@ -11,6 +11,14 @@ test('Home surfaces due prospects, separates cap from total, and keeps deck navi
   await expect(page.locator('.v4-summary')).not.toContainText('Inbox clear, nothing owed');
   await expect(page.locator('.v4-summary')).toContainText('prospect follow-up');
 
+  // A late local visit has its own calendar day, even before linking the job.
+  await expect(page.locator('.v4-summary')).toContainText('1 confirmed visit');
+  const visit = page.locator('.sr-daystrip').getByRole('link', { name: /Listing photos/ });
+  await expect(visit).toContainText('APR 16');
+  await expect(visit).toContainText('8:00 PM EDT');
+  await expect(visit).toContainText('Property address missing');
+  await expect(visit).toHaveAttribute('href', /\/admin\/scheduling\/booking\/\d+\/link$/);
+
   // On deck stays capped at 8 cards while the summary reports all eligible due prospects (> 8).
   const deck = page.locator('.sr-ondeck');
   const cards = deck.locator('.sr-deckcard[data-deck-lane="prospect"]');

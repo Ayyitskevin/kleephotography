@@ -155,9 +155,9 @@ def test_site_subset_is_complete_every_dropped_mise_rule_is_dead_on_marketing():
 
 # The admin-only COMMAND DECK rules, in order. Pinned because nothing else in the tree says what the
 # split moved: dropping or editing one in screening-admin.css must be a deliberate change of this pin.
-ADMIN_DECK_RULES = 279
+ADMIN_DECK_RULES = 288
 ADMIN_DECK_SHA256 = (
-    "84ea2cb46a8f4c8ae17d4b085423c20f172e918931278db53d21cac3f6c9635c"  # pragma: allowlist secret
+    "44488cbc299d9959d6a5e8c30e082f42e809e644b3c7c4f1aa7ddb0cd21a7c47"  # pragma: allowlist secret
 )
 
 

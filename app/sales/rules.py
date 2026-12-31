@@ -387,6 +387,62 @@ def short_date(value: str) -> str:
     return f"{day:%a %b} {day.day}"
 
 
+def draft_options(prospect: dict, policy: dict, response: str | None) -> dict:
+    """Explain new draft availability. Saving and copying still recheck current state."""
+    channels = []
+    if policy.get("held"):
+        reason = policy["label"] + ". Review outreach preferences."
+    elif prospect["qualification"] == "not_fit":
+        reason = "Marked Not a fit. Review the prospect before drafting."
+    elif response == "not_interested":
+        reason = "Last response was Not interested. Review contact history."
+    else:
+        contacts = {"email": prospect["email"].strip(), "sms": prospect["phone"].strip()}
+        blocked = policy.get("blocked", ())
+        channels = [key for key, recipient in contacts.items() if recipient and key not in blocked]
+        if channels:
+            reason = ""
+        elif all(key in blocked for key in contacts):
+            reason = "Email and text are excluded. Review outreach preferences."
+        elif "email" in blocked:
+            reason = "Email is excluded and no phone number is recorded for texts."
+        elif "sms" in blocked:
+            reason = "Texts are excluded and no email address is recorded."
+        else:
+            reason = "Add an email address or phone number to prepare a message."
+    preferred = policy.get("preferred_channel")
+    default = preferred if preferred in channels else next(iter(channels), "")
+    return {"channels": channels, "reason": reason, "default": default}
+
+
+def reply_for_review(facts: dict, *, held: bool) -> bool:
+    """The newest contact is a reply worth reviewing, regardless of task dates."""
+    return (
+        not held
+        and not facts.get("linked_project_id")
+        and facts.get("qualification") != "not_fit"
+        and facts.get("last_contact_direction") == "in"
+        and facts.get("last_contact_outcome") in REPLY_OUTCOMES
+        and facts["last_contact_outcome"] != "not_interested"
+    )
+
+
+def reply_age(day: str | None, today: str) -> str | None:
+    age = days_since(day, today)
+    return _ago(age) if age is not None else None
+
+
+def plan_title(card: dict) -> str:
+    """Suggest replying only while an incoming response still needs review."""
+    if reply_for_review(card, held=card["outreach"]["held"]):
+        return "Reply and suggest a time"
+    return {
+        "research": "Research this business",
+        "ready": "Send the first pitch",
+        "engaged": "Follow up on the conversation",
+    }.get(card["lane"], "Follow up")
+
+
 def card_attention(facts: dict, *, held: bool, outreach_label: str, today: str) -> dict:
     """The one status line on a board card, plus the rank that orders its lane.
 
@@ -409,7 +465,7 @@ def card_attention(facts: dict, *, held: bool, outreach_label: str, today: str) 
         return line("held", "warn", "i-x", outreach_label, 6)
 
     since = days_since(facts.get("last_contact_on"), today)
-    inbound = since is not None and facts.get("last_contact_direction") == "in"
+    inbound = since is not None and reply_for_review(facts, held=held)
     due_date = facts.get("due_date") or ""
     if facts.get("task_id") and due_date:
         title = facts.get("task_title") or "Follow up"
@@ -427,6 +483,10 @@ def card_attention(facts: dict, *, held: bool, outreach_label: str, today: str) 
         return line("not_contacted", "warn", "i-plus", "Not contacted yet · no next step", 3)
     if inbound:
         return line("answered", "signal", "i-mail", f"They answered {_ago(since)} · your move", 2)
+    if facts.get("last_contact_direction") == "in":
+        return line(
+            "recorded", "calm", "i-clock", f"Contact recorded {_ago(since)} · review history", 3
+        )
     if facts.get("last_contact_outcome") == "conversation":
         return line("talked", "warn", "i-plus", f"You talked {_ago(since)} · no next step", 3)
     if since >= QUIET_DAYS:
