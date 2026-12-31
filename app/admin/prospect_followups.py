@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse
 
 from .. import db, outreach, security
 from ..render import templates
-from ..sales import commands, history, rules
+from ..sales import commands, history, queries, rules
 from . import prospect_context
 from . import studio as studio_mod
 
@@ -128,6 +128,11 @@ def _error(request, prospect_id, values, kind, error):
 
 def _queue_rows(filter, q, *, connection=None, today=None):
     today = studio_mod._today().isoformat() if today is None else today
+    if filter == "replies":
+        with closing(db.connect()) if connection is None else nullcontext(connection) as con:
+            if connection is None:
+                con.execute("BEGIN")
+            return queries.replies_for_review(con, q, today)
     predicates = {
         "due": "t.id IS NOT NULL AND t.due_date <= ?",
         "upcoming": "t.id IS NOT NULL AND t.due_date > ?",
@@ -171,7 +176,7 @@ def _queue_rows(filter, q, *, connection=None, today=None):
 
 @router.get("/follow-ups", response_class=HTMLResponse)
 def followup_queue(request: Request, filter: str = "due", q: str = "", page: int = 1):
-    if filter not in {"due", "upcoming", "unplanned", "held", "all"}:
+    if filter not in prospect_context.REVIEW_QUEUES and filter not in {"held", "all"}:
         filter = "due"
     q = q.strip()[:200]
     rows = _queue_rows(filter, q)
@@ -185,6 +190,7 @@ def followup_queue(request: Request, filter: str = "due", q: str = "", page: int
         {
             **_options(),
             "prospects": [dict(row) for row in rows],
+            "review_queues": prospect_context.REVIEW_QUEUES,
             "total": total,
             "page": page,
             "has_next": page * PAGE_SIZE < total,
@@ -196,7 +202,7 @@ def followup_queue(request: Request, filter: str = "due", q: str = "", page: int
 
 @router.get("/review-work", response_class=HTMLResponse)
 def review_work(request: Request, review: str = "due", q: str = "", prospect_id: int | None = None):
-    if review not in {"due", "upcoming", "unplanned"}:
+    if review not in prospect_context.REVIEW_QUEUES:
         review = "due"
     q = q.strip()[:200]
     rows = _queue_rows(review, q)
@@ -251,6 +257,7 @@ def review_work(request: Request, review: str = "due", q: str = "", prospect_id:
             "prospect_id": selected,
             "recorded_handoff": recorded_handoff,
             "review": review,
+            "review_label": prospect_context.REVIEW_QUEUES[review],
             "q": q,
             "review_query": query,
             "queue_url": "/admin/studio/prospects/follow-ups?"

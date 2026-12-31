@@ -4,7 +4,7 @@
 {% block admin_head %}<link rel="stylesheet" href="/static/studio-prospects.css?v={{ static_rev }}"><script src="/static/prospect-focus.js?v={{ static_rev }}" defer></script>{% endblock %}
 {% block topbar %}
 <header class="admin-topbar pgtop">
-  <div class="pgtop-lead"><h1>Guided prospect review</h1><p class="pgtop-sub">{{ {'due': 'Due & overdue', 'upcoming': 'Upcoming', 'unplanned': 'Needs next step'}[review] }}{% if q %} · {{ q }}{% endif %}</p></div>
+  <div class="pgtop-lead"><h1>Guided prospect review</h1><p class="pgtop-sub">{{ review_label }}{% if q %} · {{ q }}{% endif %}</p></div>
   <div class="pgtop-actions"><a class="pgtop-link" href="{{ queue_url }}">Back to queue</a></div>
 </header>
 {% endblock %}
@@ -21,6 +21,10 @@
     <section class="sr-card sr-followup-card" aria-labelledby="review-business">
       <h2 id="review-business" tabindex="-1"{% if not history.expanded %} data-prospect-focus{% endif %}>{{ prospect.business }}</h2>
       <p>{{ {'needs_research': 'Needs research', 'potential_fit': 'Potential fit', 'not_fit': 'Not a fit'}.get(prospect.qualification, prospect.qualification) }}</p>
+      {% if review == 'replies' and last_reply %}
+      <p class="sr-badge is-signal">{{ outcomes[last_reply.outcome] }} · {{ channels[last_reply.channel] }} · {{ last_reply.occurred_on }}</p>
+      <p class="sr-hint">Recording a later outgoing contact removes this prospect from Replies to review. Choose any task changes separately.</p>
+      {% endif %}
       <p class="sr-followup-notes">{{ prospect.notes }}</p>
       <p class="muted">Source: {{ prospect.source }}</p>
       <div class="sr-prospect-actions"><a href="/admin/studio/prospects/{{ prospect_id }}{{ detour_query }}">Edit prospect</a><a href="/admin/studio/prospects/{{ prospect_id }}/drafts" target="_blank" rel="noopener">Prepare message in a new tab</a></div>

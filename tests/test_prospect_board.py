@@ -283,6 +283,15 @@ def _line(today="2026-12-24", **facts):
     [
         ({}, "not_contacted", "Not contacted yet · no next step"),
         (
+            {
+                "last_contact_on": "2026-12-23",
+                "last_contact_direction": "in",
+                "last_contact_outcome": "other",
+            },
+            "recorded",
+            "Contact recorded yesterday · review history",
+        ),
+        (
             {"last_contact_on": "2026-12-18", "last_contact_direction": "out"},
             "waiting",
             "Waiting · you tried 6 days ago",
@@ -293,7 +302,11 @@ def _line(today="2026-12-24", **facts):
             "Quiet for 7 days · follow up or close",
         ),
         (
-            {"last_contact_on": "2026-12-23", "last_contact_direction": "in"},
+            {
+                "last_contact_on": "2026-12-23",
+                "last_contact_direction": "in",
+                "last_contact_outcome": "reply_received",
+            },
             "answered",
             "They answered yesterday · your move",
         ),
@@ -324,6 +337,7 @@ def _line(today="2026-12-24", **facts):
                 "due_date": "2026-12-26",
                 "last_contact_on": "2026-12-24",
                 "last_contact_direction": "in",
+                "last_contact_outcome": "conversation",
             },
             "answered",
             "They answered today · Call back · Sat Dec 26",

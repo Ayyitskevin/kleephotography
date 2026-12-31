@@ -8,10 +8,17 @@ from fastapi import HTTPException
 from .. import specialties
 from ..redirects import redirect_local
 
+REVIEW_QUEUES = {
+    "due": "Due & overdue",
+    "replies": "Replies to review",
+    "upcoming": "Upcoming",
+    "unplanned": "Needs next step",
+}
+
 
 def review_context(request):
     review = request.query_params.get("review", "")
-    if review not in {"due", "upcoming", "unplanned"}:
+    if review not in REVIEW_QUEUES:
         return {}
     q = request.query_params.get("q", "").strip()[:200]
     params = {"review": review, "q": q}

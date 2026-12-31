@@ -14,6 +14,9 @@
   </p>
   {% endif %}
 
+  {% if review_reply_count %}
+  <p><a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/follow-ups?filter=replies&amp;q={{ q|urlencode }}">Replies to review ({{ review_reply_count }}){% if specialty %} · All specialties{% endif %}</a></p>
+  {% endif %}
   <nav class="pb-jump" aria-label="Jump to a column">
     {% for col in columns %}
     <a href="#pb-col-h-{{ col.key }}">{{ col.label }} <strong>{{ col.count }}</strong></a>

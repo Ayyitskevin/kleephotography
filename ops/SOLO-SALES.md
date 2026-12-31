@@ -843,3 +843,24 @@ than 25 entries. Open a business to review its history.
 **Today** always shows current eligible due tasks and held prospects, even when
 viewing last year. Follow either link to the corresponding Daily follow-ups queue.
 Reading the report leaves tasks, contacts and projects unchanged.
+
+## Replies to review
+
+If an agent replies today about a listing you planned to revisit next week,
+open **Replies to review** on the sales board or in **Daily follow-ups**.
+The list shows the oldest replies first, including prospects without a task.
+Choose **Review reply** to check the history, plan work or start an opportunity.
+Use **Back to queue** to keep your search.
+
+The board count uses the current text search across all specialties. It includes
+each eligible prospect once, even beyond the visible card limit. Eligibility
+comes from the latest contact by the day it happened. For same-day contacts,
+the last one entered wins. Incoming replies and conversations qualify. Holds,
+project handoffs, “Not a fit”, “Not interested” and “Other” stay out. Individual
+channel restrictions remain visible.
+
+This list reflects manual records. Opening a reply or preparing a draft leaves
+it in the queue. Record an outgoing contact only after it happens. When that is
+the newest entry the prospect leaves this view, even if the attempt went to
+voicemail. Decide separately whether to keep or change the original follow-up.
+The outbound report still counts historical responses, including declines.

@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from app import config, db, ratelimit
 from app.admin import prospect_followups, studio
 from app.main import app
+from app.sales import queries
 
 pytestmark = pytest.mark.integration
 ROOT = "/admin/studio/prospects"
@@ -459,3 +460,116 @@ def test_history_links_keep_only_validated_navigation_and_reset_page(admin):
         for key, _, link in history["filters"]:
             assert link == f"{url}?{query}&history={key}#prospect-history"
         assert 'id="prospect-history"' in response.text and "open>" in response.text
+
+
+def log_contact(pid, *, day=DAY, direction="in", outcome="reply_received"):
+    db.run(
+        """INSERT INTO prospect_contact_events
+           (prospect_id,operation_key,request_digest,channel,direction,outcome,occurred_on)
+           VALUES (?,?,'fixture','email',?,?,?)""",
+        (pid, uuid.uuid4().hex, direction, outcome, day),
+    )
+
+
+def test_reply_review_agrees_with_board_and_keeps_future_commitments(admin):
+    future = prospect("Listing & Co", "2037-04-21")
+    recent = prospect("Listing agent", None)
+    log_contact(recent)
+    log_contact(future, day="2037-04-11", outcome="conversation")
+    log_contact(future, day="2037-04-09", direction="out", outcome="sent")
+    log_contact(prospect("Outside search"))
+    db.run(
+        """INSERT INTO prospect_outreach_preferences
+              (prospect_id,mode,email_blocked,reason,version,last_command_digest)
+              VALUES (?, 'active',1,'Fixture',1,'fixture')""",
+        (future,),
+    )
+    before = counts()
+    board = admin.get(ROOT + "/board?q=Listing&specialty=re")
+    assert board.context["review_reply_count"] == 2
+    assert "Replies to review (2) · All specialties" in board.text
+    queue = admin.get(ROOT + "/follow-ups?filter=replies&q=Listing")
+    assert [r["id"] for r in queue.context["prospects"]] == [future, recent]
+    assert "Had a conversation · Email · 2037-04-11" in queue.text
+    assert "Excluded: email" in queue.text and "2037-04-21" in queue.text
+    page = admin.get(ROOT + "/review-work?review=replies&q=Listing")
+    assert page.context["prospect_id"] == future
+    assert "review=replies&amp;q=Listing" in page.text
+    assert admin.get(page.context["next_url"]).context["prospect_id"] == recent
+    assert admin.get(page.context["queue_url"]).context["total"] == 2
+    assert counts() == before
+    assert admin.get(ROOT + "/follow-ups?filter=upcoming").context["total"] == 1
+
+
+def test_reply_exclusions_and_same_day_answer_are_consistent(admin):
+    held, closed, linked = [prospect(name) for name in ("Paused", "Closed", "Linked")]
+    for pid in (held, closed, linked):
+        log_contact(pid)
+    db.run(
+        """INSERT INTO prospect_outreach_preferences
+              (prospect_id,mode,reason,version,last_command_digest)
+              VALUES (?, 'stopped','Fixture',1,'fixture')""",
+        (held,),
+    )
+    db.run("UPDATE prospects SET qualification='not_fit' WHERE id=?", (closed,))
+    cid = db.run("INSERT INTO clients(name) VALUES ('Demo')")
+    project = db.run("INSERT INTO projects(client_id,title) VALUES (?, 'Test job')", (cid,))
+    db.run(
+        """INSERT INTO prospect_handoffs
+              (prospect_id,client_id,project_id,operation_key,request_digest,prospect_snapshot,
+               photography_need,task_disposition)
+              VALUES (?,?,?,?,'fixture','{}','Listing','none')""",
+        (linked, cid, project, uuid.uuid4().hex),
+    )
+    log_contact(prospect("Declined"), outcome="not_interested")
+    log_contact(prospect("Other"), outcome="other")
+    log_contact(prospect("Outgoing chat"), direction="out", outcome="conversation")
+    active = prospect("Review me")
+    log_contact(active, direction="out", outcome="sent")
+    log_contact(active)
+    queue = ROOT + "/follow-ups?filter=replies"
+    assert [p["id"] for p in admin.get(queue).context["prospects"]] == [active]
+    assert admin.get(ROOT + "/board?show_held=1").context["review_reply_count"] == 1
+    task = dict(db.one("SELECT * FROM tasks WHERE prospect_id=?", (active,)))
+    response = admin.post(
+        f"{ROOT}/{active}/contacts?review=replies&q=Review",
+        data={
+            "operation_key": uuid.uuid4().hex,
+            "channel": "email",
+            "direction": "out",
+            "outcome": "sent",
+            "occurred_on": DAY,
+            "task_action": "keep",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    assert f"review=replies&q=Review&prospect_id={active}" in response.headers["location"]
+    page = admin.get(response.headers["location"])
+    assert not page.context.get("prospect") and "data-contact-form" not in page.text
+    assert "No replies to review" in admin.get(queue).text
+    assert admin.get(ROOT + "/board").context["review_reply_count"] == 0
+    assert dict(db.one("SELECT * FROM tasks WHERE prospect_id=?", (active,))) == task
+    assert not db.one("SELECT 1 FROM jobs") and not db.one("SELECT 1 FROM messages")
+
+
+def test_replies_beyond_board_and_list_caps_and_live_removal(admin, monkeypatch):
+    monkeypatch.setattr(prospect_followups, "PAGE_SIZE", 2)
+    monkeypatch.setattr(queries, "MAX_CARDS_PER_LANE", 1)
+    ids = [prospect(f"First {i}", None) for i in range(4)]
+    for pid in ids:
+        log_contact(pid)
+    assert admin.get(ROOT + "/board").context["review_reply_count"] == 4
+    queue = admin.get(ROOT + "/follow-ups?filter=replies&page=2")
+    assert [p["id"] for p in queue.context["prospects"]] == ids[2:]
+    original = prospect_followups.detail_context
+
+    def record_answer(pid):
+        detail = original(pid)
+        log_contact(pid, direction="out", outcome="sent")
+        return detail
+
+    monkeypatch.setattr(prospect_followups, "detail_context", record_answer)
+    page = admin.get(f"{ROOT}/review-work?review=replies&prospect_id={ids[0]}")
+    assert page.context["total"] == 3 and "data-contact-form" not in page.text
+    assert f"prospect_id={ids[1]}" in page.context["next_url"]
