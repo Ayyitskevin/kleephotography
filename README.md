@@ -41,7 +41,9 @@ without an integration in between.
 - **Studio schedule** — Home lists each confirmed visit in studio time through
   the next seven days. A project date is labeled separately when it has no matching
   visit that day. Calendar uses the same dates in a month grid or a list on phones.
-  Select an upcoming visit on either page to open that appointment inside its
+  The client, new project and project workspace views also display confirmed
+  visits in studio time, including older bookings with an explicit time offset.
+  Select an upcoming visit on Home or Calendar to open that appointment inside its
   project, even for a second visit that day. Unassigned bookings open for review.
   The headline counts through 14 days ahead and the calendar marks the whole month.
 - **Shot plan** — open a project and choose **Shot plan** for a phone-friendly
