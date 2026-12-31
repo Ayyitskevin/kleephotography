@@ -108,7 +108,7 @@ def _link_studio(booking_id: int, inquiry_id: int | None) -> None:
                       WHERE b.id=?""",
             (booking_id,),
         ).fetchone()
-        if not b or b["client_id"]:  # idempotent on re-run
+        if not b or b["status"] != "confirmed" or b["client_id"]:  # idempotent on re-run
             return
 
         # A reschedule inherits the original booking's client/project — never a new lead.
@@ -168,6 +168,10 @@ def _link_studio(booking_id: int, inquiry_id: int | None) -> None:
 
 def confirm(booking_id: int) -> None:
     """Email client + Kevin with the invite; mirror to Odysseus + Notion."""
+    # Recovery can run after a cancellation or replacement. Check before
+    # contacting any provider, then reload after the calendar adds its link.
+    if not db.one("SELECT 1 FROM bookings WHERE id=? AND status='confirmed'", (booking_id,)):
+        return
     # Google calendar mirror runs FIRST (best-effort, never raises): for
     # auto_meet event types it mints the Meet link the emails below carry.
     # Same calls as before, just reordered — a gcal hiccup costs nothing but
@@ -302,14 +306,23 @@ def confirm(booking_id: int) -> None:
                         b["referral_source"],
                     ),
                 ).lastrowid
-                con.execute("UPDATE bookings SET inquiry_id=? WHERE id=?", (iid, booking_id))
+                linked = con.execute(
+                    """UPDATE bookings SET inquiry_id=? WHERE id=?
+                       AND status='confirmed' AND inquiry_id IS NULL""",
+                    (iid, booking_id),
+                )
+                if linked.rowcount != 1:
+                    raise RuntimeError("booking changed while recording its inquiry")
         except Exception as e:
             iid = None  # rolled back; do not hand _link_studio an id that no longer exists
             log.error("booking %s inquiry-row mirror failed: %s", booking_id, e)
 
     # Link the booking into the Studio CRM (client always; project for real shoots).
     try:
-        _link_studio(booking_id, iid)
+        # A rolled-back mirror cannot anchor a project. Let a replay create
+        # the inquiry and link both sides instead of leaving an orphan.
+        if iid is not None:
+            _link_studio(booking_id, iid)
     except Exception as e:
         log.error("booking %s studio link failed: %s", booking_id, e)
 

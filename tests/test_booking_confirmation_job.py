@@ -209,6 +209,9 @@ def test_a_rerun_does_not_duplicate_crm_rows(client, event_type, crash, monkeypa
     b = db.one("SELECT * FROM bookings WHERE id=?", (bid,))
     try:
         assert b["inquiry_id"] and b["client_id"] and b["project_id"]
+        inquiry = db.one("SELECT * FROM inquiries WHERE id=?", (b["inquiry_id"],))
+        assert inquiry["converted_client_id"] == b["client_id"]
+        assert inquiry["converted_project_id"] == b["project_id"]
         assert db.one("SELECT COUNT(*) n FROM inquiries WHERE email=?", (email,))["n"] == 1
         assert (
             db.one("SELECT COUNT(*) n FROM projects WHERE client_id=?", (b["client_id"],))["n"] == 1
@@ -221,3 +224,18 @@ def test_a_rerun_does_not_duplicate_crm_rows(client, event_type, crash, monkeypa
         db.run("DELETE FROM inquiries WHERE email=?", (email,))
         db.run("DELETE FROM projects WHERE client_id=?", (b["client_id"],))
         db.run("DELETE FROM clients WHERE id=?", (b["client_id"],))
+
+
+def test_cancelled_booking_skips_recovered_confirmation(client, event_type, crash, monkeypatch):  # noqa: F811
+    _book(client, event_type, _a_slot(event_type))
+    bid = _booking(event_type)["id"]
+    db.run("UPDATE bookings SET status='cancelled' WHERE id=?", (bid,))
+    touched = []
+    monkeypatch.setattr(booking_notify.gcal, "on_booking_confirmed", touched.append)
+    monkeypatch.setattr(booking_notify.mailer, "configured", lambda: True)
+    monkeypatch.setattr(
+        booking_notify.mailer, "send", lambda *args, **kwargs: touched.append("mail")
+    )
+    jobs._execute(_confirmations(bid)[0]["id"])
+    assert touched == []
+    assert _booking(event_type)["inquiry_id"] is None

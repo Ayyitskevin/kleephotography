@@ -4,7 +4,7 @@
 {% block topbar %}
 <header class="admin-topbar pgtop">
   <div class="pgtop-lead"><h1>Daily follow-ups</h1><p class="pgtop-sub">Who needs your attention next · <time datetime="{{ today }}">{{ today }}</time></p></div>
-  <div class="pgtop-actions"><a class="pgtop-link" href="/admin/studio/prospects">All prospects</a><a class="pgtop-link" href="/admin/tasks">All tasks</a><a class="sr-btn sr-btn--sm" href="/admin/studio/prospects/new">Add prospect</a></div>
+  <div class="pgtop-actions"><a class="pgtop-link" href="/admin/studio/prospects/board?q={{ q|urlencode }}">Sales board</a><a class="pgtop-link" href="/admin/studio/prospects">All prospects</a><a class="pgtop-link" href="/admin/tasks">All tasks</a><a class="sr-btn sr-btn--sm" href="/admin/studio/prospects/new">Add prospect</a></div>
 </header>
 {% endblock %}
 {% block admin_body %}

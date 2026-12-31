@@ -13,11 +13,7 @@ from ..validation import valid_email
 from . import prospect_context, prospect_followups
 
 router = APIRouter(prefix="/admin/studio/prospects", dependencies=[Depends(security.require_admin)])
-QUALIFICATIONS = {
-    "unreviewed": "Needs research",
-    "potential_fit": "Potential fit",
-    "not_fit": "Not a fit",
-}
+QUALIFICATIONS = rules.QUALIFICATIONS
 LIMITS = {
     "business": 200,
     "contact_name": 200,
@@ -135,7 +131,17 @@ def _matches(con, values: dict, exclude_id: int | None = None) -> list[dict]:
     return found
 
 
-def _form(request, values, *, prospect_id=None, error=None, matches=(), reviewed=False, status=200):
+def _form(
+    request,
+    values,
+    *,
+    prospect_id=None,
+    error=None,
+    matches=(),
+    reviewed=False,
+    status=200,
+    expected_qualification=None,
+):
     activity = prospect_followups.detail_context(prospect_id) if prospect_id else {}
     return templates.TemplateResponse(
         request,
@@ -143,8 +149,14 @@ def _form(request, values, *, prospect_id=None, error=None, matches=(), reviewed
         {
             **activity,
             **(prospect_context.review_context(request) if prospect_id else {}),
+            **(prospect_context.board_context(request) if prospect_id else {}),
             "values": values,
             "prospect_id": prospect_id,
+            "expected_qualification": (
+                expected_qualification
+                if expected_qualification is not None
+                else values.get("qualification", "")
+            ),
             "error": error,
             "matches": matches,
             "reviewed": reviewed,
@@ -228,19 +240,55 @@ def prospect_detail(request: Request, prospect_id: int):
 
 
 @router.post("/{prospect_id}")
-def update_prospect(request: Request, prospect_id: int, values: dict = Depends(_form_values)):
+def update_prospect(
+    request: Request,
+    prospect_id: int,
+    values: dict = Depends(_form_values),
+    expected_qualification: str = Form(""),
+):
     if error := _validate(values):
-        return _form(request, values, prospect_id=prospect_id, error=error, status=400)
+        return _form(
+            request,
+            values,
+            prospect_id=prospect_id,
+            error=error,
+            status=400,
+            expected_qualification=expected_qualification or values.get("qualification", ""),
+        )
     with db.tx() as con:
         old = con.execute("SELECT * FROM prospects WHERE id=?", (prospect_id,)).fetchone()
         if old is None:
             raise HTTPException(status_code=404, detail="Prospect not found")
+        if (
+            expected_qualification
+            and expected_qualification in QUALIFICATIONS
+            and old["qualification"] != expected_qualification
+        ):
+            return _form(
+                request,
+                values,
+                prospect_id=prospect_id,
+                error=(
+                    f"This prospect’s qualification changed in another tab "
+                    f"(now {QUALIFICATIONS[old['qualification']]}). "
+                    "Your entries are preserved; review and submit again to confirm."
+                ),
+                status=409,
+                expected_qualification=old["qualification"],
+            )
         # A later inbound inquiry must not prevent updating research/qualification.
         # Changing identity does require checking all records again.
         if any(values[field] != old[field] for field in IDENTITY_FIELDS):
             matches = _matches(con, values, exclude_id=prospect_id)
             if matches:
-                return _form(request, values, prospect_id=prospect_id, matches=matches, status=409)
+                return _form(
+                    request,
+                    values,
+                    prospect_id=prospect_id,
+                    matches=matches,
+                    status=409,
+                    expected_qualification=old["qualification"],
+                )
         con.execute(
             "UPDATE prospects SET business=?, contact_name=?, email=?, phone=?, specialty=?, "
             "source=?, qualification=?, notes=?, business_key=?, contact_key=?, email_key=?, "
