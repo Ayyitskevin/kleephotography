@@ -1478,7 +1478,7 @@ def test_client_booking_cancel_route(monkeypatch):
         ),
     )
     notified = []
-    monkeypatch.setattr(booking_notify, "cancelled", lambda booking_id: notified.append(booking_id))
+    monkeypatch.setattr(booking_notify, "cancelled", lambda bid, by_admin: notified.append(bid))
     try:
         with TestClient(app) as pub:
             response = pub.post(
@@ -1674,7 +1674,7 @@ def test_client_booking_reschedule_leaves_one_confirmed(monkeypatch):
         assert max(row["id"] for row in rows) == new["id"]
         assert confirmed == [new["id"]]
 
-        assert S.cancel(new_token, "Plans changed") is True
+        assert S.cancel(new_token, "Plans changed")
         with TestClient(app) as pub:
             old_after_leaf_cancel = pub.get("/booking/OldRescheduleToken/invite.ics")
             leaf_cancel = pub.get(f"/booking/{new_token}/invite.ics")

@@ -516,8 +516,8 @@ def cancel_booking(request: Request, token: str, reason: str = Form("")):
     b = scheduling.booking_by_token(token)
     if not b:
         raise HTTPException(status_code=404)
-    if b["status"] == "confirmed" and scheduling.cancel(token, reason.strip()[:500]):
-        booking_notify.cancelled(b["id"])
+    if b["status"] == "confirmed":
+        jobs.run_now(scheduling.cancel(token, reason.strip()[:500]))
     return redirect_local(f"/booking/{token}")
 
 

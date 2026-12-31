@@ -63,33 +63,27 @@ What the monitor reports says which half to look at:
 
 | From outside | Means | Look at |
 |---|---|---|
-| 530, `error code: 1033` | Cloudflare has no tunnel connected | the host's power, sleep and network, then `cloudflared`. Mise itself may be fine |
-| 502 / 504 | the tunnel is up, Mise is not answering | `mise.service`: crashed, wedged, or starved of memory |
-| 503, `{"ok":false}` | Mise is up, its database probe failed | disk space, then the `mise` journal |
+| 530, `error code: 1033` | Cloudflare has no tunnel connected | the host's power, sleep and network, then the `mise` container |
+| 502 / 504 | the tunnel is up, Mise is not answering | the `mise` container's log: wedged or overloaded |
+| 503, `{"ok":false}` | Mise is up, its database probe failed | disk space, then the `mise` container's log |
 
-If the tunnel drops for hours and comes back by itself, suspect the **host** before
-`cloudflared`, which reconnects within seconds once it has a network. These are all
-read-only; put the outage window in the last two:
-
-```sh
-last -x reboot shutdown | head -20                      # did it reboot or power off?
-journalctl --list-boots | tail -10
-journalctl -k -g 'PM: suspend' --since '30 days ago' --no-pager | tail -20   # did it sleep?
-systemctl is-enabled sleep.target suspend.target        # "masked" = cannot sleep
-systemctl list-units --all 'cloudflared*'               # the unit's name on this host
-systemctl show <cloudflared-unit> -p Restart -p NRestarts -p ActiveEnterTimestamp
-journalctl -u <cloudflared-unit> --since '<start>' --until '<end>' --no-pager | tail -50
-journalctl -k --since '<start>' --until '<end>' --no-pager | grep -iE 'link is|carrier|oom|out of memory'
-```
-
-A journal with **no lines at all** for the window is the answer, not a dead end: the
-machine was off or asleep.
-
-If it was sleeping, stop it from ever doing so:
+In the container install the site and its tunnel live and die together
+([`container/start.sh`](container/start.sh)), so a crash or an out-of-memory kill of Mise
+also shows up as 1033. These are read-only; run them next to `compose.yaml`:
 
 ```sh
-sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
+docker compose ps                                       # up, restarting, or healthy since when?
+docker inspect -f '{{.State.StartedAt}} restarts={{.RestartCount}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}}' \
+  "$(docker compose ps -aq mise)"
+docker compose logs mise --timestamps --since '<start>' --until '<end>' | tail -80
+uptime                                                  # did the host itself restart?
 ```
+
+Give `--since` and `--until` as `2027-01-31T02:00:00Z`. Read the log before running
+`docker compose up -d` on a new image, because replacing the container deletes its log.
+
+**No log lines at all** for the window usually means the host was off or asleep. If it
+slept, turn off sleep and scheduled power-off in the host's power settings.
 
 ## Legs 2 and 3 — dead-man's switches
 

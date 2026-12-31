@@ -885,7 +885,7 @@ def test_cancel_rejects_a_preexisting_split_lineage(selected):
         )
         selected_token = parent_token if selected == "parent" else child_token
 
-        assert scheduling.cancel(selected_token, "Client request") is False
+        assert scheduling.cancel(selected_token, "Client request") == []
         rows = db.all_(
             "SELECT id, status FROM bookings WHERE event_type_id=? ORDER BY id", (et["id"],)
         )

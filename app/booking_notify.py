@@ -6,10 +6,10 @@ Kept separate from the routes so the public/admin handlers stay thin and the
 step is best-effort and logged — a mail or Notion hiccup must never lose the
 booking, which is already committed before any of this runs (fail loud, not lost).
 
-confirm() is the `booking_confirmation` job, staged in the transaction that
-confirms the booking. A crash part-way through runs it again from the top, so its
-database writes must not repeat; a second copy of an email is the accepted cost
-(ops/AT-LEAST-ONCE.md)."""
+confirm() and cancelled() are the `booking_confirmation` and `booking_cancellation`
+jobs, staged in the transaction that changes the booking. A crash part-way through
+runs the job again from the top, so its database writes must not repeat; a second
+copy of an email is the accepted cost (ops/AT-LEAST-ONCE.md)."""
 
 import datetime as dt
 import logging

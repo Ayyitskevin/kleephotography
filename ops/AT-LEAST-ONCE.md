@@ -49,6 +49,10 @@ transcodes while a client is waiting. A crash part-way through re-sends the emai
 the CRM rows are written once. A mail failure is not a crash: it raises
 `booking_email_failed` for the operator and is not retried.
 
+Cancellations (`booking_cancellation` → `booking_notify.cancelled`) are staged by
+`scheduling.cancel` the same way. Without the row, a crash would leave the slot on the
+calendar and nobody told. A failed cancellation email is only logged.
+
 ## The retry clock (and how to override it)
 
 A failed attempt does not re-run immediately — it parks the row as `queued` with
