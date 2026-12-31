@@ -1,8 +1,60 @@
 """Read-only preparation for the admin project page. Never infer links from contact details."""
 
+import json
 from contextlib import closing
 
 from .. import db, project_workflows
+
+STAGE_LABELS = {
+    "inquiry_received": "Inquiry",
+    "consultation_call": "Intro call",
+    "proposal_sent": "Proposal",
+    "contract_signed": "Contract",
+    "retainer_paid": "Retainer",
+    "session_planning": "Shoot",
+    "project_closed": "Closed",
+    "archived": "Archived",
+}
+
+
+def project_events(project, sources):
+    """Read only known transitions and explicit handoffs. Never echo audit payloads."""
+    rows = db.all_(
+        """SELECT created_at, diff_json FROM audit_log
+           WHERE entity_type='project' AND entity_id=? AND action='stage_move' AND created_at>=?
+           ORDER BY created_at DESC, id DESC""",
+        (project["id"], project["created_at"]),
+    )
+    events = []
+    for row in rows:
+        try:
+            change = json.loads(row["diff_json"] or "{}")
+        except (TypeError, ValueError):
+            continue
+        status = change.get("status") if isinstance(change, dict) else None
+        if not isinstance(status, list) or len(status) != 2:
+            continue
+        if not all(isinstance(key, str) and key in STAGE_LABELS for key in status):
+            continue
+        old, new = status
+        if old != new:
+            events.append(
+                {
+                    "ts": row["created_at"],
+                    "kind": "stage",
+                    "text": f"Stage changed from {STAGE_LABELS[old]} to {STAGE_LABELS[new]}",
+                }
+            )
+    for source in sources:
+        events.append(
+            {
+                "ts": source["created_at"],
+                "kind": "handoff",
+                "text": f"Prospect linked to this project · {source['business']}",
+                "url": f"/admin/studio/prospects/{source['prospect_id']}/handoff",
+            }
+        )
+    return events
 
 
 def client_projects(client_id: int, *, active_only: bool = False):

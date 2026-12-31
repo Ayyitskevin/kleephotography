@@ -44,9 +44,6 @@
     {% endif %}
 
     {% set _cur = statuses.index(p.status) if p.status in statuses else -1 %}
-    {% set stage_label = {"inquiry_received": "Inquiry", "consultation_call": "Intro call",
-        "proposal_sent": "Proposal", "contract_signed": "Contract", "retainer_paid": "Retainer",
-        "session_planning": "Shoot", "project_closed": "Closed", "archived": "Archived"} %}
     {% set _gal = (galleries | selectattr('id', 'equalto', p.gallery_id) | first) if p.gallery_id else none %}
     {% set _prop = proposals | first %}
     {% set _ct = contracts | first %}
@@ -134,14 +131,14 @@
           </form>
         </section>
         <section class="panel sr-wirecard">
-          <div class="panel-head"><h2>Wire — latest</h2></div>
+          <div class="panel-head"><h2>Latest activity</h2><a href="#project-activity">View all</a></div>
           {% if timeline %}
           <div class="sr-wirecard-list">
             {% for e in timeline[:3] %}
-            <span><b>{{ e.ts[:16] }}</b> {{ e.text }}</span>
+            <span><b>{{ e.ts | localtime("%b %-d, %Y · %-I:%M %p %Z") }}</b> {{ e.text }}</span>
             {% endfor %}
           </div>
-          {% else %}<p class="muted">Quiet — sends, views, signatures, and payments land here.</p>{% endif %}
+          {% else %}<p class="muted">No activity recorded yet.</p>{% endif %}
         </section>
       </div>
     </div>
@@ -507,20 +504,20 @@
         </div>
 
         <section class="panel panel--timeline">
-          <div class="panel-head"><h2>Activity</h2></div>
+          <div class="panel-head"><h2 id="project-activity" tabindex="-1" style="scroll-margin-top: 7rem">Activity</h2></div>
           {% if timeline %}
           <ul class="timeline">
             {% for e in timeline %}
             <li class="timeline-item timeline-{{ e.kind }}">
               <span class="timeline-dot" aria-hidden="true"></span>
-              <span class="timeline-when">{{ e.ts[:16] }}</span>
+              <span class="timeline-when" style="white-space: normal">{{ e.ts | localtime("%b %-d, %Y · %-I:%M %p %Z") }}</span>
               <span class="timeline-kind"><span class="kind-badge kind-{{ e.kind }}">{{ e.kind }}</span></span>
-              <span class="timeline-text">{{ e.text }}</span>
+              <span class="timeline-text" style="overflow-wrap: anywhere">{{ e.text }}{% if e.url %} · <a href="{{ e.url }}" style="text-decoration: underline; text-underline-offset: 3px">View handoff</a>{% endif %}</span>
             </li>
             {% endfor %}
           </ul>
           {% else %}
-          <p class="muted">No activity yet — sends, views, signatures, and payments land here.</p>
+          <p class="muted">No activity recorded yet. Stage changes, prospect handoffs and document events appear here.</p>
           {% endif %}
         </section>
 

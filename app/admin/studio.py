@@ -30,7 +30,7 @@ from ..safe_path import path_within
 from ..sales import inquiries, rules
 from . import closeout, common, studio_context
 from .lookups import PROJECT_STATUSES, get_client, get_project
-from .project_context import client_projects, workspace
+from .project_context import STAGE_LABELS, client_projects, project_events, workspace
 from .studio_context import _studio_context
 
 # Re-exported for tests that import the helper from this module.
@@ -756,7 +756,16 @@ def project_detail(request: Request, project_id: int):
                           WHERE i.project_id=? ORDER BY pm.created_at DESC""",
         (project_id,),
     )
-    timeline = _build_timeline(proposals, contracts, invoices, payments, emails)
+    sources = db.all_(
+        "SELECT h.*,pr.business,t.id AS pending_task_id,t.title AS pending_title,t.due_date AS pending_due "
+        "FROM prospect_handoffs h JOIN prospects pr ON pr.id=h.prospect_id "
+        "LEFT JOIN tasks t ON t.prospect_id=h.prospect_id AND t.done=0 AND t.canceled_at IS NULL "
+        "WHERE h.project_id=? AND h.client_id=? ORDER BY h.created_at DESC,h.prospect_id",
+        (project_id, p["client_id"]),
+    )
+    timeline = _build_timeline(
+        proposals, contracts, invoices, payments, emails, extra=project_events(p, sources)
+    )
     # Testimonial requests raised for this project, with the published state of
     # any quote the client has submitted (so the admin sees pending vs. live).
     testimonial_reqs = db.all_(
@@ -793,22 +802,17 @@ def project_detail(request: Request, project_id: int):
             "workspace": job,
             "stock_chip": _project_stock_chip(job),
             "outreach": outreach.read_index(today)["clients"].get(p["client_id"]),
-            "prospect_sources": db.all_(
-                "SELECT h.*,pr.business,t.id AS pending_task_id,t.title AS pending_title,t.due_date AS pending_due "
-                "FROM prospect_handoffs h JOIN prospects pr ON pr.id=h.prospect_id "
-                "LEFT JOIN tasks t ON t.prospect_id=h.prospect_id AND t.done=0 AND t.canceled_at IS NULL "
-                "WHERE h.project_id=? ORDER BY h.created_at DESC,h.prospect_id",
-                (project_id,),
-            ),
+            "prospect_sources": sources,
+            "stage_label": STAGE_LABELS,
         },
     )
 
 
-def _build_timeline(proposals, contracts, invoices, payments, emails):
+def _build_timeline(proposals, contracts, invoices, payments, emails, *, extra=()):
     """Aggregate doc-status timestamps + payments + email sends into one
     reverse-chronological feed. Read-only narration of state already stored on
     the rows — no new state, no automation."""
-    ev = []
+    ev = list(extra)
 
     def add(ts, kind, text):
         if ts:
