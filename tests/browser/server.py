@@ -48,6 +48,13 @@ def run(*, check=False):
         assert config.DB_PATH.parent == Path(data)
         db.migrate()
         listing = db.run("INSERT INTO event_types(slug,name) VALUES ('re-repeat','Listing photos')")
+        db.run(
+            """INSERT INTO bookings
+               (token,event_type_id,name,email,start_utc,end_utc,status)
+               VALUES (?,?,'Demo agent','unlinked@fixture.example',
+                       '2037-04-17 00:00:00','2037-04-17 01:00:00','confirmed')""",
+            (secrets.token_hex(16), listing),
+        )
         for viewport in ("desktop", "mobile"):
             for name in (
                 "Café & Bar A",

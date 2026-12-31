@@ -150,3 +150,87 @@ def test_gallery_failures_take_priority_and_read_only_links_work_in_both_themes(
         }
         assert "Review failed files" in page.text
     assert db.one("SELECT status FROM assets WHERE gallery_id=?", (gallery,))[0] == "failed"
+
+
+def test_home_keeps_two_confirmed_visits_and_deduplicates_the_project_date(job):
+    client, url, cid, pid, et = job
+    db.run("UPDATE projects SET shoot_date='2026-12-31' WHERE id=?", (pid,))
+    _booking(cid, pid, et, "Daytime visit", "2026-12-31")
+    twilight = _booking(None, pid, et, "", "2027-01-01")
+    db.run(
+        """UPDATE bookings SET start_utc='2027-01-01 00:00:00', end_utc='2027-01-01 01:00:00',
+              notes='AERIAL PASS' WHERE id=?""",
+        (twilight,),
+    )
+    page = client.get("/admin/home")
+    assert page.context["confirmed_n"] == 2 and page.context["upcoming_n"] == 0
+    cards = page.context["horizon_shoots"]
+    assert [(c["day"], c["days_out"], c["aerial"]) for c in cards] == [
+        (31, 1, False),
+        (31, 1, True),
+    ]
+    assert [c["url"] for c in cards] == [url + "#job-heading"] * 2
+    assert page.context["mini_cal"]["shoot_days"] == {31}
+    assert "2 confirmed visits" in page.text and "7:00 PM EST" in page.text
+    assert "Property address missing" in page.text
+    assert "Side gate" not in page.text and "Ask Sam" not in page.text
+    assert not db.one("SELECT 1 FROM jobs")
+
+
+def test_home_does_not_infer_booking_or_aerial_from_other_rows(job):
+    client, _, cid, pid, et = job
+    db.run("UPDATE projects SET shoot_date='2026-12-31' WHERE id=?", (pid,))
+    cancelled = _booking(cid, pid, et, "", "2026-12-31", "cancelled")
+    db.run("UPDATE bookings SET notes='AERIAL PASS' WHERE id=?", (cancelled,))
+    _booking(cid, pid, et, "", "2026-12-31", "pending_payment")
+    _booking(cid, pid, et, "", "2027-01-06")
+    _booking(cid, pid, et, "", "2027-01-13")
+    _booking(cid, pid, et, "", "2027-01-14")
+    page = client.get("/admin/home")
+    assert page.context["confirmed_n"] == 2 and page.context["upcoming_n"] == 1
+    cards = page.context["horizon_shoots"]
+    assert [row["days_out"] for row in cards] == [1, 7]
+    assert cards[0]["start_utc"] is None and not any(row["aerial"] for row in cards)
+    assert "1 project date without a matching visit" in page.text
+    assert "Aerial Pass" not in page.text
+
+
+def test_home_unlinked_and_conflicting_bookings_have_distinct_review_destinations(job):
+    client, url, cid, pid, et = job
+    other = db.run("INSERT INTO clients(name) VALUES ('Other agent')")
+    _booking(other, pid, et, "", "2026-12-30")
+    unlinked = _booking(None, None, et, "", "2026-12-31")
+    _booking(cid, None, et, "", "2027-01-01")
+    page = client.get("/admin/home")
+    rows = page.context["horizon_shoots"]
+    assert page.context["confirmed_n"] == 3
+    assert all(r["id"] is None and r["title"] == "Listing stills" for r in rows)
+    assert [r["url"] for r in rows] == [
+        "/admin/scheduling/bookings",
+        f"/admin/scheduling/booking/{unlinked}/link",
+        "/admin/scheduling/bookings",
+    ]
+    assert url not in [r["url"] for r in rows]
+    assert page.context["mini_cal"]["shoot_days"] == {30, 31}
+
+
+def test_home_boundaries_follow_studio_midnights_across_dst(job, monkeypatch):
+    client, _, cid, pid, et = job
+    monkeypatch.setattr(studio, "_today", lambda: dt.date(2027, 3, 13))
+    for start in (
+        "2027-03-13 04:59:59",
+        "2027-03-13 05:00:00",
+        "2027-03-21 03:59:59",
+        "2027-03-21 04:00:00",
+        "2027-03-28 03:59:59",
+        "2027-03-28 04:00:00",
+    ):
+        bid = _booking(cid, pid, et, "", start[:10])
+        db.run(
+            "UPDATE bookings SET start_utc=?,end_utc=datetime(?, '+1 hour') WHERE id=?",
+            (start, start, bid),
+        )
+    page = client.get("/admin/home")
+    assert page.context["confirmed_n"] == 4
+    assert [r["days_out"] for r in page.context["horizon_shoots"]] == [0, 7]
+    assert page.context["mini_cal"]["shoot_days"] == {12, 13, 20, 21, 27, 28}
