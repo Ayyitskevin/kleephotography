@@ -51,7 +51,7 @@
   {% endif %}
 
   {% if compose.action %}
-  <p>{% if compose.action.start %}Next shoot · {{ compose.action.start|localtime }} · {% endif %}
+  <p class="muted">{% if compose.action.start %}Next shoot · {{ compose.action.start|localtime }} · {% endif %}
     <a href="{{ compose.action.url }}">{{ compose.action.label }} &rarr;</a>
   </p>
   {% endif %}
