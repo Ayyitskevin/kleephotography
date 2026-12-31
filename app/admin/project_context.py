@@ -93,12 +93,16 @@ def client_projects(client_id: int, *, active_only: bool = False):
     visit, show active jobs with the nearest confirmed visit first.
     """
     return db.all_(
-        """SELECT p.id, p.title, p.status, p.shoot_date, p.created_at,
+        """WITH upcoming AS (
+              SELECT id, project_id, client_id, COALESCE(datetime(start_utc),start_utc) AS start_utc
+              FROM bookings
+              WHERE status='confirmed' AND COALESCE(datetime(end_utc),end_utc) > datetime('now')
+           )
+           SELECT p.id, p.title, p.status, p.shoot_date, p.created_at,
                   COUNT(b.id) AS visit_count, MIN(b.start_utc) AS next_visit,
                   MIN(b.start_utc) <= datetime('now') AS in_progress
-           FROM projects p LEFT JOIN bookings b
+           FROM projects p LEFT JOIN upcoming b
              ON b.project_id=p.id AND (b.client_id IS NULL OR b.client_id=p.client_id)
-            AND b.status='confirmed' AND b.end_utc > datetime('now')
            WHERE p.client_id=? AND (?=0 OR p.status NOT IN ('archived','project_closed'))
            GROUP BY p.id
            ORDER BY CASE WHEN ? THEN MIN(b.start_utc) END ASC NULLS LAST,
@@ -125,15 +129,17 @@ def workspace(project, today: str, delivery) -> dict:
     with closing(db.connect()) as con:
         con.execute("BEGIN")
         bookings = con.execute(
-            """SELECT b.id, b.start_utc, b.end_utc, b.venue_address, b.dish_count,
-                      b.onsite_contact, b.parking_notes, b.style_refs, b.notes,
-                      e.name AS event_name, e.slug,
-                      b.end_utc <= datetime('now') AS past,
-                      b.start_utc <= datetime('now') AS started
-               FROM bookings b JOIN event_types e ON e.id=b.event_type_id
-               WHERE b.project_id=? AND (b.client_id IS NULL OR b.client_id=?)
-                 AND b.status='confirmed'
-               ORDER BY b.start_utc, b.id""",
+            """WITH visits AS (
+                   SELECT b.id, COALESCE(datetime(b.start_utc),b.start_utc) AS start_utc,
+                          COALESCE(datetime(b.end_utc),b.end_utc) AS end_utc,
+                          b.venue_address, b.dish_count, b.onsite_contact, b.parking_notes,
+                          b.style_refs, b.notes, e.name AS event_name, e.slug
+                   FROM bookings b JOIN event_types e ON e.id=b.event_type_id
+                   WHERE b.project_id=? AND (b.client_id IS NULL OR b.client_id=?)
+                     AND b.status='confirmed'
+               )
+               SELECT *, end_utc <= datetime('now') AS past, start_utc <= datetime('now') AS started
+               FROM visits ORDER BY start_utc, id""",
             key,
         ).fetchall()
         prep = project_workflows.open_prep_tasks(con, project["id"])

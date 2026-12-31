@@ -404,3 +404,72 @@ def test_handoff_and_document_history_interleave_without_copying_prospect_notes(
         "email",
         "email",
     ]
+
+
+def test_every_schedule_view_orders_offset_and_utc_visits_by_instant(job, monkeypatch):
+    client, url, cid, pid, et = job
+    monkeypatch.setattr(studio, "_today", lambda: dt.date(2099, 5, 1))
+    later = _booking(cid, pid, et, "Sunset", "2099-05-01")
+    first = _booking(None, pid, et, "Morning", "2099-05-01")
+    db.run(
+        """UPDATE bookings SET start_utc='2099-05-01 23:00:00',
+           end_utc='2099-05-02 00:00:00' WHERE id=?""",
+        (later,),
+    )
+    db.run(
+        """UPDATE bookings SET start_utc='2099-05-01T07:00:00-07:00',
+           end_utc='2099-05-01T15:00:00Z' WHERE id=?""",
+        (first,),
+    )
+    cards = client.get("/admin/home").context["horizon_shoots"]
+    assert [c["url"] for c in cards] == [f"{url}#visit-{first}", f"{url}#visit-{later}"]
+    workspace = client.get(url)
+    assert [b["id"] for b in workspace.context["workspace"]["visits"]] == [first, later]
+    assert "10:00 AM EDT" in workspace.text and "11:00 AM EDT" in workspace.text
+    for suffix in ("", "/projects/new"):
+        page = client.get(f"/admin/studio/clients/{cid}{suffix}")
+        assert "May 1, 2099 · 10:00 AM EDT" in page.text and "1 more confirmed" in page.text
+    assert db.one("SELECT start_utc FROM bookings WHERE id=?", (first,))[0].endswith("-07:00")
+    assert not db.one("SELECT 1 FROM tasks")
+
+
+def test_month_start_in_studio_includes_previous_evening_in_another_zone(job, monkeypatch):
+    client, url, cid, pid, et = job
+    monkeypatch.setattr(studio, "_today", lambda: dt.date(2099, 5, 1))
+    bid = _booking(cid, pid, et, "After midnight", "2099-05-01")
+    db.run("UPDATE projects SET shoot_date='2099-05-01' WHERE id=?", (pid,))
+    db.run(
+        """UPDATE bookings SET start_utc='2099-04-30T21:15:00-07:00',
+           end_utc='2099-04-30T22:15:00-07:00' WHERE id=?""",
+        (bid,),
+    )
+    april = client.get("/admin/calendar?year=2099&month=4")
+    may = client.get("/admin/calendar?year=2099&month=5")
+    assert not april.context["has_events"]
+    events = next(c["events"] for c in may.context["cells"] if c["day"] == 1)
+    assert len(events) == 1 and events[0]["url"] == f"{url}#visit-{bid}"
+    assert events[0]["label"].startswith("00:15 ")
+    home = client.get("/admin/home")
+    assert home.context["confirmed_n"] == 1 and home.context["upcoming_n"] == 0
+    assert "12:15 AM EDT" in home.text and "12:15 AM EDT" in client.get(url).text
+
+
+def test_offset_visit_in_progress_and_last_visit_use_utc_for_comparisons(job):
+    client, url, cid, pid, et = job
+    bid = _booking(cid, pid, et, "Current", "2099-01-01")
+    # Stored clock is deliberately ahead of UTC even though the shoot has begun.
+    db.run(
+        """UPDATE bookings SET start_utc=strftime('%Y-%m-%dT%H:%M:%S+10:00','now','+9 hours'),
+              end_utc=strftime('%Y-%m-%dT%H:%M:%S+10:00','now','+11 hours') WHERE id=?""",
+        (bid,),
+    )
+    assert "In progress" in client.get(url).text
+    assert "In progress" in client.get(f"/admin/studio/clients/{cid}").text
+    db.run(
+        """UPDATE bookings SET start_utc=strftime('%Y-%m-%dT%H:%M:%S+10:00','now','+8 hours'),
+              end_utc=strftime('%Y-%m-%dT%H:%M:%S+10:00','now','+9 hours') WHERE id=?""",
+        (bid,),
+    )
+    view = client.get(url).context["workspace"]
+    assert not view["visits"] and view["previous"]["id"] == bid
+    assert "No upcoming confirmed booking" in client.get(f"/admin/studio/clients/{cid}").text

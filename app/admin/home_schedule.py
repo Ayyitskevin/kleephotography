@@ -27,7 +27,7 @@ class ScheduleEntry(NamedTuple):
 def _visit_rows(con, first_utc, end_utc):
     return con.execute(
         """SELECT b.id AS booking_id, b.project_id, b.client_id, b.start_utc,
-                  b.end_utc > datetime('now') AS upcoming,
+                  COALESCE(datetime(b.end_utc),b.end_utc) > datetime('now') AS upcoming,
                   b.name AS booked_by, e.name AS event_name,
                   p.id, COALESCE(p.title, e.name) AS title,
                   b.notes LIKE '%AERIAL PASS%' AS aerial,
@@ -44,8 +44,8 @@ def _visit_rows(con, first_utc, end_utc):
 def calendar_entries(first: dt.date, end: dt.date) -> list[ScheduleEntry]:
     """Read one half-open interval in studio time. Only deduplicate a matching job date."""
     zone = scheduling._biz_tz()
-    # Include both UTC edge dates for legacy ISO timestamps with a T separator.
-    # Keep the SQL range indexable and test exact studio days below.
+    # A timestamp with an explicit offset can be dated a day either side of UTC.
+    # Pad both edge dates, keep the range indexable and test exact studio days below.
     first_utc, end_utc = (
         dt.datetime.combine(day, dt.time.min, zone).astimezone(dt.UTC).date()
         for day in (first, end)
@@ -54,7 +54,9 @@ def calendar_entries(first: dt.date, end: dt.date) -> list[ScheduleEntry]:
     with closing(db.connect()) as con:
         con.execute("BEGIN")
         visits = _visit_rows(
-            con, first_utc.isoformat(), (end_utc + dt.timedelta(days=1)).isoformat()
+            con,
+            (first_utc - dt.timedelta(days=1)).isoformat(),
+            (end_utc + dt.timedelta(days=2)).isoformat(),
         )
         dated = con.execute(
             """SELECT p.id, p.title, p.shoot_date, COALESCE(NULLIF(c.company,''), c.name) AS who
