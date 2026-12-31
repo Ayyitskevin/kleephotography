@@ -24,6 +24,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from .. import audit, db, security, specialties
+from ..redirects import redirect_local
 from ..render import templates
 from ..usage_vocab import SHOT_CATEGORIES, SHOT_PRIORITIES
 from .lookups import get_project
@@ -277,8 +278,7 @@ def add_suggested_shots(
                             "note": None,
                         },
                     )
-            return RedirectResponse(
-                f"/admin/studio/projects/{project_id}/shots/plan?specialty={specialty}#planned",
-                status_code=303,
+            return redirect_local(
+                f"/admin/studio/projects/{project_id}/shots/plan?specialty={specialty}#planned"
             )
     return _show_plan(request, project, specialty, plan, error=error, status=status)
