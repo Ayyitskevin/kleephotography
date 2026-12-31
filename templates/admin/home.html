@@ -17,8 +17,10 @@
         <a href="/admin/inbox?tab=review"><b>{{ reply_count }} thread{{ "s" if reply_count != 1 }} to review</b></a>
         — the oldest for {{ oldest_wait_days }} day{{ "s" if oldest_wait_days != 1 }}.
       {% endif %}
-      {% if upcoming_n %}
-        {{ upcoming_n }} shoot{{ "s" if upcoming_n != 1 }} inside 14 days.
+      {% if confirmed_n or upcoming_n %}
+        Through {{ schedule_through }} · {{ confirmed_n }} confirmed visit{{ "s" if confirmed_n != 1 }}{% if upcoming_n %}
+        · {{ upcoming_n }} project date{{ "s" if upcoming_n != 1 }} without a matching visit{% endif %}.
+        {% if prospect_work.due_total %}{{ prospect_work.due_total }} prospect follow-up{{ "s" if prospect_work.due_total != 1 }} due.{% endif %}
       {% elif outstanding.cents %}
         ${{ "%.0f" % (outstanding.cents / 100) }} is out across {{ outstanding.n }} invoice{{ "s" if outstanding.n != 1 }}.
       {% elif queue %}
@@ -155,11 +157,15 @@
       <div class="sr-daystrip">
         {% if horizon_shoots %}
         {% for u in horizon_shoots %}
-        <a href="/admin/studio/projects/{{ u.id }}">{{ u.mon|upper }} {{ u.day }} — {{ u.title|upper }}{% if u.days_out == 0 %} · TODAY{% endif %}</a>
+        <a href="{{ u.url }}">
+          {{ u.mon|upper }} {{ u.day }}{% if u.days_out == 0 %} · TODAY{% endif %} ·
+          {% if u.start_utc %}Confirmed · {{ u.start_utc|localtime('%-I:%M %p %Z') }}{% else %}Project date{% endif %}
+          <br>{{ u.title }}{% if u.needs_link %} · Review booking link{% endif %}{% if u.missing_address %} · Property address missing{% endif %}
+        </a>
         {% if u.aerial %}<span class="sr-daystrip-aerial">&#9492; Aerial Pass · confirm LAANC · batteries</span>{% endif %}
         {% endfor %}
         {% else %}
-        <span>Week open — <a href="/admin/scheduling">hold a date</a></span>
+        <span>No visits or project dates this week · <a href="/admin/scheduling">View schedule</a></span>
         {% endif %}
       </div>
     </aside>
