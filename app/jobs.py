@@ -21,6 +21,7 @@ from . import (
     announcements,
     argus_analyze,
     argus_writeback,
+    booking_notify,
     brand_kits,
     config,
     db,
@@ -328,6 +329,7 @@ HANDLERS = {
     "notion_sync_inquiry": lambda p: notion_sync.sync_inquiry(p["inquiry_id"]),
     "inquiry_owner_email": lambda p: inquiry_notify.deliver_owner_email(p["inquiry_id"]),
     "inquiry_acknowledgement": lambda p: inquiry_notify.deliver_acknowledgement(p["inquiry_id"]),
+    "booking_confirmation": lambda p: booking_notify.confirm(p["booking_id"]),
     "proposal_decision_notify": lambda p: proposal_notify.deliver_decision(
         p["proposal_id"], p["decision"]
     ),
@@ -374,6 +376,24 @@ def dispatch(job_ids: list[int]) -> None:
                 _inflight.discard(job_id)
             log.warning("job pool unavailable; %d queued jobs remain", len(job_ids) - offset)
             break
+
+
+def run_now(job_ids: list[int]) -> None:
+    """Run committed jobs on the calling thread instead of waiting for the pool.
+
+    For work a person is waiting on. The pool is shared with video transcodes, so
+    a dispatched job can sit behind an hour of encoding. _claim still decides who
+    runs it, a failure still parks behind the usual backoff, and a crash leaves
+    the row for start() to re-queue. Never raises: the work is already durable,
+    so the caller's response must not turn into an error over it.
+    """
+    for job_id in job_ids:
+        with _inflight_lock:
+            _inflight.add(job_id)
+        try:
+            _execute(job_id)
+        except Exception:
+            log.exception("job %s could not run inline; the queue will retry it", job_id)
 
 
 def enqueue(kind: str, payload: dict) -> int:

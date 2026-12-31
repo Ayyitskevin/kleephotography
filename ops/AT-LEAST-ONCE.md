@@ -39,6 +39,16 @@ Public intake stages its jobs in the same transaction as the lead
 (`app/intake.py`), so a saved lead always has its owner email queued and a failed
 save leaves nothing behind to duplicate.
 
+Booking confirmations (`booking_confirmation` → `app/booking_notify.confirm`) work
+the same way: the job is staged in the transaction that confirms the booking, in
+`scheduling.book` for a free booking or a reschedule and in the Stripe webhook for a
+paid one. Stripe's redelivery is answered as a duplicate once that commits, so this
+row is the only thing that can bring a lost confirmation back. It is started with
+`jobs.run_now`, on the request thread, because the pool can be an hour deep in video
+transcodes while a client is waiting. A crash part-way through re-sends the emails;
+the CRM rows are written once. A mail failure is not a crash: it raises
+`booking_email_failed` for the operator and is not retried.
+
 ## The retry clock (and how to override it)
 
 A failed attempt does not re-run immediately — it parks the row as `queued` with
