@@ -183,15 +183,19 @@
   <p class="muted">No brand kit yet — crops render without an overlay.</p>
   {% endif %}
 
-  <h2 id="activity">Recent activity</h2>
+  <h2 id="activity" tabindex="-1" style="scroll-margin-top: 7rem">Recent activity</h2>
   {% if timeline %}
+  <p class="muted">Up to 40 recent document, payment and email events across all sessions. Choose a project to see its full activity.</p>
   <ul class="timeline">
     {% for e in timeline %}
     <li class="timeline-item timeline-{{ e.kind }}">
       <span class="timeline-dot" aria-hidden="true"></span>
-      <span class="timeline-when">{{ e.ts[:16] }}</span>
+      <span class="timeline-when" style="white-space: normal">{{ e.ts | localtime("%b %-d, %Y · %-I:%M %p %Z") }}</span>
       <span class="timeline-kind"><span class="kind-badge kind-{{ e.kind }}">{{ e.kind }}</span></span>
-      <span class="timeline-text">{{ e.text }}</span>
+      <span class="timeline-text" style="overflow-wrap: anywhere">{{ e.text }} ·
+        <a href="/admin/studio/projects/{{ e.project_id }}#project-activity"
+           style="text-decoration: underline; text-underline-offset: 3px">Project #{{ e.project_id }} · {{ activity_titles[e.project_id] }}</a>
+      </span>
     </li>
     {% endfor %}
   </ul>

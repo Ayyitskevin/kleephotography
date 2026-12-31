@@ -327,7 +327,7 @@ def client_detail(request: Request, client_id: int):
         c_invoices = db.all_(f"SELECT * FROM invoices WHERE project_id IN ({ph})", proj_ids)
         c_emails = db.all_(f"SELECT * FROM emails_log WHERE project_id IN ({ph})", proj_ids)
         c_payments = db.all_(
-            "SELECT pm.* FROM payments pm JOIN invoices i ON i.id=pm.invoice_id "
+            "SELECT pm.*, i.project_id FROM payments pm JOIN invoices i ON i.id=pm.invoice_id "
             f"WHERE i.project_id IN ({ph})",
             proj_ids,
         )
@@ -340,6 +340,7 @@ def client_detail(request: Request, client_id: int):
             "projects": projects,
             "portal": portal,
             "timeline": timeline,
+            "activity_titles": {p["id"]: p["title"] for p in projects},
             "galleries": galleries,
             "brand": brand,
             "brand_kits": brand_kits,
@@ -757,7 +758,7 @@ def project_detail(request: Request, project_id: int):
         (project_id,),
     )
     payments = db.all_(
-        """SELECT pm.* FROM payments pm
+        """SELECT pm.*, i.project_id FROM payments pm
                           JOIN invoices i ON i.id=pm.invoice_id
                           WHERE i.project_id=? ORDER BY pm.created_at DESC""",
         (project_id,),
@@ -826,38 +827,41 @@ def _build_timeline(proposals, contracts, invoices, payments, emails, *, extra=(
     the rows — no new state, no automation."""
     ev = list(extra)
 
-    def add(ts, kind, text):
-        if ts:
-            ev.append({"ts": ts, "kind": kind, "text": text})
+    def add(row, field, kind, text):
+        if ts := row[field]:
+            ev.append({"ts": ts, "kind": kind, "text": text, "project_id": row["project_id"]})
 
     for d in proposals:
-        add(d["created_at"], "proposal", f"Proposal “{d['title']}” drafted")
-        add(d["sent_at"], "proposal", f"Proposal “{d['title']}” sent")
-        add(d["viewed_at"], "proposal", f"Proposal “{d['title']}” viewed by client")
-        add(d["accepted_at"], "proposal", f"Proposal “{d['title']}” accepted")
+        add(d, "created_at", "proposal", f"Proposal “{d['title']}” drafted")
+        add(d, "sent_at", "proposal", f"Proposal “{d['title']}” sent")
+        add(d, "viewed_at", "proposal", f"Proposal “{d['title']}” viewed by client")
+        add(d, "accepted_at", "proposal", f"Proposal “{d['title']}” accepted")
     for d in contracts:
-        add(d["created_at"], "contract", f"Contract “{d['title']}” drafted")
-        add(d["sent_at"], "contract", f"Contract “{d['title']}” sent")
-        add(d["viewed_at"], "contract", f"Contract “{d['title']}” viewed by client")
+        add(d, "created_at", "contract", f"Contract “{d['title']}” drafted")
+        add(d, "sent_at", "contract", f"Contract “{d['title']}” sent")
+        add(d, "viewed_at", "contract", f"Contract “{d['title']}” viewed by client")
         add(
-            d["signed_at"],
+            d,
+            "signed_at",
             "contract",
             f"Contract “{d['title']}” signed by {d['signer_name'] or 'client'}",
         )
     for d in invoices:
-        add(d["created_at"], "invoice", f"Invoice “{d['title']}” drafted")
-        add(d["sent_at"], "invoice", f"Invoice “{d['title']}” sent")
-        add(d["viewed_at"], "invoice", f"Invoice “{d['title']}” viewed by client")
-        add(d["paid_at"], "invoice", f"Invoice “{d['title']}” paid in full")
+        add(d, "created_at", "invoice", f"Invoice “{d['title']}” drafted")
+        add(d, "sent_at", "invoice", f"Invoice “{d['title']}” sent")
+        add(d, "viewed_at", "invoice", f"Invoice “{d['title']}” viewed by client")
+        add(d, "paid_at", "invoice", f"Invoice “{d['title']}” paid in full")
     for d in payments:
         add(
-            d["created_at"],
+            d,
+            "created_at",
             "payment",
             f"Payment received · ${d['amount_cents'] / 100:.2f} ({d['kind']})",
         )
     for d in emails:
         add(
-            d["created_at"],
+            d,
+            "created_at",
             "email",
             f"Email sent · {d['doc_kind']} “{d['subject']}” to {d['to_email']}",
         )

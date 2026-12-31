@@ -123,6 +123,14 @@ For twilight photos at Ridge Road, choose the existing listing to review its
 schedule and additional visits. For Oak Street, choose **Start a separate
 project**. The title stays blank and the previous job remains unchanged.
 
+### Find the right listing from a client
+
+**Client → Activity** shows up to 40 recent document, payment and email
+events across sessions, including archived jobs. Times use the studio time zone.
+Follow the project number and current title to open its activity. Use the number
+to tell two projects apart when both have the same title. The project shows
+additional context such as handoffs, stage changes and gallery attempts.
+
 ## Verification and rollout
 
 | Exercise | Acceptance criterion |

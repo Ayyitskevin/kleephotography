@@ -124,6 +124,12 @@ def run(*, check=False):
                         ),
                     )
 
+                    db.run(
+                        """INSERT INTO emails_log(project_id,doc_kind,to_email,subject,created_at)
+                           VALUES (?, 'other', ?, 'Session planning', '2037-03-01 01:00:00')""",
+                        (project_id, email),
+                    )
+
                     # This is a recorded attempt only. No mail integration is enabled.
                     gallery_id = db.run(
                         """INSERT INTO galleries (slug, title, pin, project_id, client_id)

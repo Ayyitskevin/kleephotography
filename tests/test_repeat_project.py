@@ -158,3 +158,60 @@ def test_visit_in_progress_then_rescheduled_and_cancelled(studio):
     assert "Jun 1, 2099 · 5:00 PM EDT" in page.text and "In progress" not in page.text
     db.run("UPDATE bookings SET status='cancelled' WHERE id=?", (replacement,))
     assert "Jun 1, 2099" not in s.web.get(url(s)).text
+
+
+def test_client_activity_links_each_event_to_its_job_even_for_matching_names(studio):
+    s = studio
+    other = db.run("INSERT INTO clients(name) VALUES ('Morgan')")
+    foreign = db.run("INSERT INTO projects(client_id,title) VALUES (?, 'Same title')", (other,))
+    db.run("UPDATE projects SET title='Ridge <West>',status='archived' WHERE client_id=?", (s.cid,))
+    for project, hour in ((s.a, "05"), (s.b, "06"), (foreign, "07")):
+        db.run(
+            """INSERT INTO emails_log(project_id,doc_kind,to_email,subject,created_at)
+               VALUES (?,'other','agent@example.test','Planning',?)""",
+            (project, f"2030-11-03 {hour}:30:00"),
+        )
+    page = s.web.get(f"/admin/studio/clients/{s.cid}")
+    activity = page.text.split('id="activity"', 1)[1].split('id="licenses"', 1)[0]
+    assert activity.count("Planning") == 2
+    assert activity.count("Ridge &lt;West&gt;") == 2
+    assert "1:30 AM EDT" in activity and "1:30 AM EST" in activity
+    links = re.findall(r'href="/admin/studio/projects/(\d+)#project-activity"', activity)
+    assert links == [str(s.b), str(s.a)]
+    assert f"#{s.b} " in activity and f"#{s.a} " in activity
+    assert not db.one("SELECT 1 FROM audit_log")
+
+
+def test_client_activity_groups_documents_by_job_and_payment_by_invoice(studio):
+    s = studio
+    db.run("INSERT INTO proposals(project_id,slug,title) VALUES (?,'prop-1','Session')", (s.a,))
+    db.run(
+        "INSERT INTO contracts(project_id,slug,title,body) VALUES (?,'agree-1','Session','')",
+        (s.b,),
+    )
+    invoice = db.run(
+        "INSERT INTO invoices(project_id,slug,title,total_cents) VALUES (?,'inv-1','Session',5500)",
+        (s.b,),
+    )
+    db.run("INSERT INTO payments(invoice_id,amount_cents,kind) VALUES (?,5500,'full')", (invoice,))
+    page = s.web.get(f"/admin/studio/clients/{s.cid}")
+    activity = page.text.split('id="activity"', 1)[1].split('id="licenses"', 1)[0]
+    for kind, project in (("proposal", s.a), ("contract", s.b), ("invoice", s.b), ("payment", s.b)):
+        row = activity.split(f'timeline-{kind}"', 1)[1].split("</li>", 1)[0]
+        assert f"/admin/studio/projects/{project}#project-activity" in row
+    assert "Payment received · $55.00 (full)" in activity
+    assert s.web.get(f"/admin/studio/projects/{s.b}").status_code == 200
+
+
+def test_activity_limit_applies_across_projects_not_per_project(studio):
+    s = studio
+    for index in range(42):
+        db.run(
+            """INSERT INTO emails_log(project_id,doc_kind,to_email,subject,created_at)
+               VALUES (?,'other','agent@example.test',?,?)""",
+            (s.a if index % 2 else s.b, f"Email {index:02}", f"2030-03-02 01:{index:02}:00"),
+        )
+    page = s.web.get(f"/admin/studio/clients/{s.cid}")
+    assert page.text.count('#project-activity"') == 40
+    assert "Email 41" in page.text and "Email 02" in page.text
+    assert "Email 01" not in page.text and "Email 00" not in page.text
