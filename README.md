@@ -48,6 +48,9 @@ modular-monolith direction, current sales boundaries and the next bounded slices
 The [sales workbench specification](ops/SALES-WORKBENCH-SPEC.md) defines the proposed
 review, history, quick-note, Home and reporting features, with data contracts and
 an incremental PR sequence.
+The [project closeout specification](ops/PROJECT-CLOSEOUT-SPEC.md) proposes how to
+deliver a gallery, protect remaining visits and workflow tasks, and start a new
+listing for a returning client.
 
 Three audiences, one process, one SQLite file:
 
