@@ -8,6 +8,9 @@
     <p class="pgtop-sub">{{ p.client_name }} · {{ p.status }}{% if p.shoot_date %} · {{ p.shoot_date }}{% endif %}</p>
   </div>
   <div class="pgtop-actions">
+    {% if p.status not in ("archived","project_closed") %}
+    <a class="pgtop-link" href="/admin/scheduling/projects/{{ p.id }}/schedule">Schedule shoot &rarr;</a>
+    {% endif %}
     <a class="pgtop-link" href="/admin/studio/clients/{{ p.client_id }}">Client <span aria-hidden="true">&rarr;</span></a>
     <a class="pgtop-link" href="/admin/studio">Studio <span aria-hidden="true">&rarr;</span></a>
   </div>
