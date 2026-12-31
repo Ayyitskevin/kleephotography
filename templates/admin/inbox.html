@@ -9,13 +9,19 @@
    snippet fill is delegated in /static/behaviors.js (data-snippet). #}
 {% block topbar %}{% endblock %}
 {% block admin_body %}
-<main class="ib">
+{% set selected = active and request.query_params.get('sel') == active.id|string %}
+<main class="ib"{% if selected %} data-thread-open{% endif %}>
+  {% if selected %}
+  <a class="ib-back" href="/admin/inbox?tab={{ tab }}{% if offset %}&amp;offset={{ offset }}{% endif %}">&larr; Back to {{ "Review" if tab == "review" else "Inbox" }}</a>
+  {% endif %}
 
   {# ── PANE 1: threads ── #}
   <div class="ib-threads">
     <div class="ib-threads-head">
       <div class="ib-threads-title">
         <h1>Inbox</h1>
+        <a href="/admin/inbox?tab=review" class="ib-tab {{ 'is-active' if tab == 'review' }}">Review
+          <span id="ib-review-count" class="ib-tab-n">{{ counts.review }}</span></a>
       </div>
       <div class="ib-tabs">
         <a href="/admin/inbox?tab=all" class="ib-tab {{ 'is-active' if tab == 'all' }}">All
@@ -38,9 +44,9 @@
     <p class="muted" style="padding: 0 18px 14px">
       Showing {{ offset + 1 }}&ndash;{{ [offset + page_size, counts[tab]]|min }} of {{ counts[tab] }}
       {% if offset > 0 %} ·
-      <a href="/admin/inbox?tab={{ tab }}&amp;offset={{ [offset - page_size, 0]|max }}">&larr; Newer</a>{% endif %}
+      <a href="/admin/inbox?tab={{ tab }}&amp;offset={{ [offset - page_size, 0]|max }}">{% if tab == 'review' %}&larr; Previous{% else %}&larr; Newer{% endif %}</a>{% endif %}
       {% if offset + page_size < counts[tab] %} ·
-      <a href="/admin/inbox?tab={{ tab }}&amp;offset={{ offset + page_size }}">Older &rarr;</a>{% endif %}
+      <a href="/admin/inbox?tab={{ tab }}&amp;offset={{ offset + page_size }}">{% if tab == 'review' %}Next &rarr;{% else %}Older &rarr;{% endif %}</a>{% endif %}
     </p>
     {% endif %}
   </div>

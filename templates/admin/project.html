@@ -5,9 +5,12 @@
 <header class="admin-topbar pgtop">
   <div class="pgtop-lead">
     <h1>{{ p.title }}</h1>
-    <p class="pgtop-sub">{{ p.client_name }} · {{ p.status }}{% if p.shoot_date %} · {{ p.shoot_date }}{% endif %}</p>
+    <p class="pgtop-sub">{{ p.client_name }} · {{ p.status }}{% if p.shoot_date %} · Project date {{ p.shoot_date }}{% endif %}</p>
   </div>
   <div class="pgtop-actions">
+    {% if p.status not in ("archived","project_closed") %}
+    <a class="pgtop-link" href="/admin/scheduling/projects/{{ p.id }}/schedule">Schedule shoot &rarr;</a>
+    {% endif %}
     <a class="pgtop-link" href="/admin/studio/clients/{{ p.client_id }}">Client <span aria-hidden="true">&rarr;</span></a>
     <a class="pgtop-link" href="/admin/studio">Studio <span aria-hidden="true">&rarr;</span></a>
   </div>
@@ -50,7 +53,7 @@
           <span class="room-pill">{{ stage_label.get(p.status, p.status) }}</span>
           {% if stock_chip and sr_enabled() %}<span class="sr-stockchip sr-mono">{{ stock_chip }}</span>{% endif %}
         </div>
-        <p class="room-sub">{{ p.client_name }}{% if p.client_email %} · {{ p.client_email }}{% endif %}{% if p.shoot_date %} · shoot {{ p.shoot_date }}{% endif %}{% if _gal %} · {{ _gal.title }}{% endif %}</p>
+        <p class="room-sub">{{ p.client_name }}{% if p.client_email %} · {{ p.client_email }}{% endif %}{% if p.shoot_date %} · Project date {{ p.shoot_date }}{% endif %}{% if _gal %} · {{ _gal.title }}{% endif %}</p>
       </div>
       <div class="room-money">
         {% if in_play %}<b>${{ in_play|usd0 }}</b><span>in play</span>{% endif %}
@@ -72,7 +75,7 @@
         2: (_prop.status if _prop else "on inquiry"),
         3: (_ct.status if _ct else "on acceptance"),
         4: ("$" + (_inv.deposit_cents|usd0) if _inv and _inv.deposit_cents else ""),
-        5: (p.shoot_date or "not set"),
+        5: ((workspace.visits[0].start_utc | localtime("%b %-d")) if workspace.visits else ("past" if workspace.previous else "unconfirmed")),
         6: (_gal.title if _gal else "same week")
       } %}
       {% for s in statuses[:7] %}
@@ -88,6 +91,8 @@
       </div>
       {% endfor %}
     </div>
+
+    {% include "admin/_project_workspace.html" %}
 
     {# ── The focused row (3h): delivery workbench · money · the wire ──────
        Screening Room IA — the kill switch restores the pre-redesign page,
@@ -304,7 +309,7 @@
           {% endif %}
         </section>
 
-        <section class="panel">
+        <section class="panel" id="project-shots">
           <div class="panel-head">
             <h2>Shot list <span class="muted">{{ shots|length }} shot{{ "s" if shots|length != 1 }}</span></h2>
             <form method="post" action="/admin/studio/projects/{{ p.id }}/shots" class="inline-form">
@@ -419,6 +424,12 @@
       </div>
 
       <aside class="room-col project-rail">
+
+        <section class="panel">
+          <div class="panel-head"><h2>Task workflow</h2></div>
+          <p>Plan prep, editing and follow-up around confirmed shoots.</p>
+          <a class="sr-btn sr-btn--ghost" href="/admin/workflows/{{ p.id }}">Review workflow &rarr;</a>
+        </section>
 
         <section class="panel room-settings">
           <details>

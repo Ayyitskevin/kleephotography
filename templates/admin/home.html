@@ -14,7 +14,7 @@
     <h1>{{ greeting }}, Kevin</h1>
     <p class="v4-summary">
       {% if queue %}
-        <b>{{ new_inquiries }} inquir{{ "ies are" if new_inquiries != 1 else "y is" }} waiting on a reply</b>
+        <a href="/admin/inbox?tab=review"><b>{{ reply_count }} thread{{ "s" if reply_count != 1 }} to review</b></a>
         — the oldest for {{ oldest_wait_days }} day{{ "s" if oldest_wait_days != 1 }}.
       {% endif %}
       {% if upcoming_n %}
@@ -235,13 +235,13 @@
           <a class="link" href="/admin/studio">Studio board &rarr;</a>
         </div>
         {% set live_stages = pipeline | selectattr("n") | list %}
-        {% if not live_stages and queue %}
+        {% if not live_stages and new_inquiries %}
         <p class="v4-pipeline-note">Nothing in play yet this month — <b>your
           {{ new_inquiries }} inquir{{ "ies are" if new_inquiries != 1 else "y is" }} the pipeline.</b>
           Convert one to start the funnel.</p>
         {% endif %}
         <div class="v4-funnel" role="img" aria-label="Pipeline stages">
-          {% if queue %}<span class="v4-fcell is-in" style="flex: {{ [new_inquiries, 2]|max }};">{{ new_inquiries }} inquir{{ "ies" if new_inquiries != 1 else "y" }}</span>{% endif %}
+          {% if new_inquiries %}<span class="v4-fcell is-in" style="flex: {{ [new_inquiries, 2]|max }};">{{ new_inquiries }} inquir{{ "ies" if new_inquiries != 1 else "y" }}</span>{% endif %}
           {% if live_stages %}
             {% for s in live_stages %}
             <span class="v4-fcell is-live" style="flex: {{ [s.n, 2]|max }};">{{ s.n }} {{ s.label|lower }}</span>
@@ -251,7 +251,7 @@
           {% endif %}
         </div>
         <div class="v4-actions">
-          {% if queue %}<a class="sr-btn" href="/admin/inbox?sel={{ queue[0].id }}">Convert {{ queue[0].name }} &rarr;</a>{% endif %}
+          {% if queue and not queue[0].converted %}<a class="sr-btn" href="/admin/inbox?sel={{ queue[0].id }}">Convert {{ queue[0].name }} &rarr;</a>{% endif %}
           <a class="sr-btn sr-btn--ghost" href="/admin/studio">Draft a proposal</a>
           <a class="sr-btn sr-btn--ghost" href="/admin/studio#clients">+ New project</a>
         </div>

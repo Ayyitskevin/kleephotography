@@ -4,6 +4,7 @@ import datetime as dt
 import logging
 import re
 import shutil
+from typing import Annotated
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -25,8 +26,10 @@ from .. import (
 from ..redirects import redirect_local
 from ..render import templates
 from ..safe_path import path_within
+from ..sales import inquiries, rules
 from . import common, studio_context
 from .lookups import PROJECT_STATUSES, get_client, get_project
+from .project_context import workspace
 from .studio_context import _studio_context
 
 # Re-exported for tests that import the helper from this module.
@@ -107,19 +110,10 @@ def _redirect(return_to: str, default: str) -> RedirectResponse:
 
 @router.post("/inquiries/{inquiry_id}/unconvert")
 def inquiry_unconvert(inquiry_id: int, return_to: str = Form("")):
-    """Clear the conversion stamps on an inquiry so it shows up as actionable
-    again. INTENTIONALLY does NOT delete the spawned client/project — by the
-    time Kevin clicks undo, those may already carry edits, brand assets, or
-    proposals. This is a misclick fix, not a cascade delete."""
-    db.get_or_404("SELECT id FROM inquiries WHERE id=?", (inquiry_id,))
-    db.run(
-        """UPDATE inquiries SET converted_at=NULL,
-              converted_client_id=NULL, converted_project_id=NULL
-              WHERE id=?""",
-        (inquiry_id,),
-    )
-    jobs.enqueue("notion_sync_inquiry", {"inquiry_id": inquiry_id})
-    log.info("inquiry %s unconverted (spawned client/project untouched)", inquiry_id)
+    try:
+        inquiries.unconvert_inquiry(inquiry_id)
+    except rules.ActivityError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
     return _redirect(return_to, "/admin/studio")
 
 
@@ -130,11 +124,16 @@ def inquiry_dismiss(inquiry_id: int, return_to: str = Form("")):
     leads list and the home 'new inquiries' count but stays in the Inquiries
     table with an undo. Refuses once converted (that anchors a real
     client/project history)."""
-    inq = db.get_or_404("SELECT id, converted_at FROM inquiries WHERE id=?", (inquiry_id,))
-    if inq["converted_at"]:
-        raise HTTPException(status_code=400, detail="converted inquiries cannot be dismissed")
-    db.run("UPDATE inquiries SET dismissed_at=datetime('now') WHERE id=?", (inquiry_id,))
-    jobs.enqueue("notion_sync_inquiry", {"inquiry_id": inquiry_id})
+    # Serialize the eligibility check with conversion, including when dismissal loses.
+    with db.tx() as con:
+        inq = con.execute("SELECT converted_at FROM inquiries WHERE id=?", (inquiry_id,)).fetchone()
+        if not inq:
+            raise HTTPException(status_code=404, detail="Not found")
+        if inq["converted_at"] is not None:
+            raise HTTPException(status_code=400, detail="converted inquiries cannot be dismissed")
+        con.execute("UPDATE inquiries SET dismissed_at=datetime('now') WHERE id=?", (inquiry_id,))
+        job_id = jobs.stage(con, "notion_sync_inquiry", {"inquiry_id": inquiry_id})
+    jobs.dispatch([job_id])
     log.info("inquiry %s dismissed (archived)", inquiry_id)
     return _redirect(return_to, "/admin/studio")
 
@@ -150,82 +149,53 @@ def inquiry_undismiss(inquiry_id: int, return_to: str = Form("")):
     return _redirect(return_to, "/admin/studio")
 
 
-def _inquiry_and_client(inquiry_id: int) -> "tuple[db.sqlite3.Row, int]":
-    """Load an inquiry (404 if gone) and find-or-create its client by email.
-    Shared verbatim by the inquiry→client and inquiry→quote convert routes —
-    one copy so the client-seeding fields can't drift between them."""
-    inq = db.get_or_404("SELECT * FROM inquiries WHERE id=?", (inquiry_id,))
-    existing = db.one("SELECT id FROM clients WHERE email=?", (inq["email"],))
-    if existing:
-        return inq, existing["id"]
-    cid = db.run(
-        "INSERT INTO clients (name, company, email, notes) VALUES (?,?,?,?)",
-        (
-            inq["name"],
-            inq["business"],
-            inq["email"],
-            f"From inquiry {inq['created_at'][:10]}:\n{inq['message']}",
-        ),
-    )
-    log.info("client %s created from inquiry %s", cid, inquiry_id)
-    return inq, cid
+def _convert_inquiry(
+    request, inquiry_id: int, return_to: str, choice: str, review_key: str, *, quote: bool
+):
+    try:
+        result = inquiries.convert_inquiry(
+            inquiry_id, quote=quote, choice=choice, review_key=review_key
+        )
+    except rules.ActivityError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    if isinstance(result, inquiries.ClientReview):
+        return templates.TemplateResponse(
+            request,
+            "admin/inquiry_client_review.html",
+            {
+                **result._asdict(),
+                "action": "quote" if quote else "client",
+                "return_to": return_to,
+            },
+        )
+    if result.proposal_id:
+        return _redirect(return_to, f"/admin/studio/proposals/{result.proposal_id}")
+    if result.project_id:
+        return _redirect(return_to, f"/admin/studio/projects/{result.project_id}")
+    return _redirect(return_to, f"/admin/studio/clients/{result.client_id}")
 
 
 @router.post("/inquiries/{inquiry_id}/client")
-def inquiry_to_client(inquiry_id: int, return_to: str = Form("")):
-    inq, cid = _inquiry_and_client(inquiry_id)
-    pid = None
-    # Bookings carry a date + service → lift straight into an 'inquiry_received' project so
-    # Kevin can spawn a proposal without re-typing the date.
-    if inq["kind"] == "booking" and inq["shoot_date"]:
-        title = f"{inq['service'] or 'Shoot'} — {inq['shoot_date']}"
-        pid = db.run(
-            """INSERT INTO projects (client_id, title, shoot_date)
-                        VALUES (?,?,?)""",
-            (cid, title, inq["shoot_date"]),
-        )
-        log.info("project %s spawned from booking %s", pid, inquiry_id)
-    # Stamp the inquiry as converted so the studio list can fade it out.
-    db.run(
-        """UPDATE inquiries SET converted_at=datetime('now'),
-              converted_client_id=?, converted_project_id=? WHERE id=?""",
-        (cid, pid, inquiry_id),
-    )
-    jobs.enqueue("notion_sync_inquiry", {"inquiry_id": inquiry_id})
-    if pid:
-        return _redirect(return_to, f"/admin/studio/projects/{pid}")
-    return _redirect(return_to, f"/admin/studio/clients/{cid}")
+def inquiry_to_client(
+    inquiry_id: int,
+    request: Request,
+    return_to: Annotated[str, Form()] = "",
+    client_choice: Annotated[str, Form()] = "",
+    review_key: Annotated[str, Form()] = "",
+):
+    return _convert_inquiry(request, inquiry_id, return_to, client_choice, review_key, quote=False)
 
 
 @router.post("/inquiries/{inquiry_id}/quote")
-def inquiry_to_quote(inquiry_id: int, return_to: str = Form("")):
-    """One click from a lead to an editable draft quote: find/create the client,
-    spawn an 'inquiry_received' project, and open a blank draft proposal seeded
-    with the inquiry brief as the intro. Quoting-first flow — Kevin fills the
-    line items (no auto-pricing; the catalog floor numbers live in proposals
-    PRESETS and are applied by hand per client)."""
-    inq, cid = _inquiry_and_client(inquiry_id)
-    title = f"{inq['service'] or 'Shoot'}"
-    if inq["shoot_date"]:
-        title += f" — {inq['shoot_date']}"
-    pid = db.run(
-        "INSERT INTO projects (client_id, title, shoot_date) VALUES (?,?,?)",
-        (cid, title, inq["shoot_date"]),
-    )
-    intro = f"Quote prepared from inquiry received {inq['created_at'][:10]}.\n\n{inq['message']}"
-    prop_id = db.run(
-        """INSERT INTO proposals (project_id, slug, title, intro)
-                        VALUES (?,?,?,?)""",
-        (pid, security.new_slug(), f"Quote — {title}", intro),
-    )
-    db.run(
-        """UPDATE inquiries SET converted_at=datetime('now'),
-              converted_client_id=?, converted_project_id=? WHERE id=?""",
-        (cid, pid, inquiry_id),
-    )
-    jobs.enqueue("notion_sync_inquiry", {"inquiry_id": inquiry_id})
-    log.info("inquiry %s → project %s + draft proposal %s", inquiry_id, pid, prop_id)
-    return _redirect(return_to, f"/admin/studio/proposals/{prop_id}")
+def inquiry_to_quote(
+    inquiry_id: int,
+    request: Request,
+    return_to: Annotated[str, Form()] = "",
+    client_choice: Annotated[str, Form()] = "",
+    review_key: Annotated[str, Form()] = "",
+):
+    """Open a draft seeded with the brief; line items and pricing stay manual."""
+    return _convert_inquiry(request, inquiry_id, return_to, client_choice, review_key, quote=True)
 
 
 @router.get("/clients/{client_id}", response_class=HTMLResponse)
@@ -642,21 +612,14 @@ def _delivery_check(p) -> dict | None:
     }
 
 
-def _project_stock_chip(project_id: int) -> str:
-    """Film-stock billing for the project header, derived from the newest
-    booking's event-type slug prefix (re-/pl-/fb-). Empty when the project has
-    no booking — nothing is invented."""
-    bk = db.one(
-        """SELECT et.slug AS et_slug FROM bookings b
-           JOIN event_types et ON et.id = b.event_type_id
-           WHERE b.project_id=? AND b.status != 'cancelled'
-           ORDER BY b.id DESC LIMIT 1""",
-        (project_id,),
-    )
-    if not bk:
+def _project_stock_chip(job: dict) -> str:
+    """Use the same confirmed appointment as the workspace, or the last one."""
+    booking = job["visits"][0] if job["visits"] else job["previous"]
+    if not booking:
         return ""
-    slug = bk["et_slug"] or ""
-    key = "re" if slug.startswith("re-") else ("pl" if slug.startswith("pl-") else "fb")
+    key = booking["slug"].partition("-")[0]
+    if key not in specialties.SPECIALTIES:
+        return ""
     m = specialties.SPECIALTIES[key]
     return f"{m['stock']} — {m['screen_name']}"
 
@@ -717,6 +680,9 @@ def project_detail(request: Request, project_id: int):
            WHERE tr.project_id=? ORDER BY tr.created_at DESC""",
         (project_id,),
     )
+    today = _today().isoformat()
+    delivery = _delivery_check(p)
+    job = workspace(p, today, delivery)
     return templates.TemplateResponse(
         request,
         "admin/project.html",
@@ -736,9 +702,10 @@ def project_detail(request: Request, project_id: int):
             "statuses": PROJECT_STATUSES,
             "base_url": config.BASE_URL,
             "payments": payments,
-            "delivery": _delivery_check(p),
-            "stock_chip": _project_stock_chip(project_id),
-            "outreach": outreach.read_index(_today().isoformat())["clients"].get(p["client_id"]),
+            "delivery": delivery,
+            "workspace": job,
+            "stock_chip": _project_stock_chip(job),
+            "outreach": outreach.read_index(today)["clients"].get(p["client_id"]),
             "prospect_sources": db.all_(
                 "SELECT h.*,pr.business,t.id AS pending_task_id,t.title AS pending_title,t.due_date AS pending_due "
                 "FROM prospect_handoffs h JOIN prospects pr ON pr.id=h.prospect_id "

@@ -28,6 +28,7 @@ from . import (
     invoice_dunning,
     jobs,
     ops_monitor,
+    project_workflows,
     review_requests,
     scheduling,
     zip_cache,
@@ -50,6 +51,10 @@ def _loop() -> None:
             booking_reminders.sweep()
         except Exception:
             log.exception("booking reminder sweep failed")
+        try:
+            project_workflows.sweep()
+        except Exception:
+            log.exception("project workflow sweep failed")
         try:
             gallery_reminders.sweep()
         except Exception:

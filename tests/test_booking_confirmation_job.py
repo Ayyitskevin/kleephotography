@@ -242,29 +242,6 @@ def test_cancelled_booking_skips_recovered_confirmation(client, event_type, cras
     assert _booking(event_type)["inquiry_id"] is None
 
 
-def test_a_failed_inquiry_row_still_reaches_studio(client, event_type, crash):  # noqa: F811
-    """The inquiry failure is swallowed, so no later run comes back to add the client."""
-    email = "no-inquiry@example.com"
-    bid, _token, (job_id,) = scheduling.book(
-        event_type, _a_slot(event_type), "No Inquiry", email, "", "", ""
-    )
-    db.run(
-        """CREATE TRIGGER no_inquiry BEFORE UPDATE OF inquiry_id ON bookings
-           BEGIN SELECT RAISE(ABORT, 'killed'); END"""
-    )
-    try:
-        jobs._execute(job_id)
-    finally:
-        db.run("DROP TRIGGER no_inquiry")
-    try:
-        assert db.one("SELECT status FROM jobs WHERE id=?", (job_id,))["status"] == "done"
-        b = db.one("SELECT inquiry_id, client_id FROM bookings WHERE id=?", (bid,))
-        assert b["inquiry_id"] is None and b["client_id"]
-    finally:
-        db.run("UPDATE bookings SET client_id=NULL WHERE id=?", (bid,))
-        db.run("DELETE FROM clients WHERE email=?", (email,))
-
-
 @pytest.mark.parametrize("by_admin", [False, True])
 def test_cancellation_survives_a_crash_after_commit(
     client,

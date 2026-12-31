@@ -796,7 +796,7 @@ def test_inquiries_admin_view(admin):
     assert r.status_code == 200
     assert "Bistro Vert" in r.text and "Robin Che" in r.text and "Spring menu?" in r.text
     assert f'action="/admin/studio/inquiries/{iid}/client"' in r.text
-    assert "Create client &amp; project" in r.text
+    assert "Convert inquiry" in r.text
 
     # one click creates a client carrying the inquiry context
     r = admin.post(f"/admin/studio/inquiries/{iid}/client", follow_redirects=False)
@@ -840,7 +840,7 @@ def test_inquiries_admin_view(admin):
     # the inquiry re-appears in the default inbox as actionable again
     page = admin.get(f"/admin/inbox?sel={iid}").text
     assert "Bistro Vert" in page
-    assert "Create client &amp; project" in page
+    assert "Convert inquiry" in page
 
     assert admin.post("/admin/studio/inquiries/99999/client").status_code == 404
     assert admin.post("/admin/studio/inquiries/99999/unconvert").status_code == 404

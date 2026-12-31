@@ -5,6 +5,7 @@ import datetime as dt
 from contextlib import closing
 
 from .. import config, db, outreach
+from ..sales import replies
 from . import common, prospect_followups, studio
 
 # Active sales-funnel stages for the Home pipeline strip (archived is terminal,
@@ -154,35 +155,38 @@ def _ctx_open_tasks(today_iso: str) -> list:
     return [r for r in rows if r["prospect_id"] not in held][:6]
 
 
-def _ctx_reply_queue() -> dict:
-    """Reply queue (v4 dashboard) — open inquiries as actionable rows with an
-    honest waiting age and a channel-appropriate second action. Oldest first
-    in SQL, not in Python: the ones that have waited longest are the point of
-    the queue, so they must survive the LIMIT. The headline count is
-    new_inquiries (all of them), never this six-row slice. No writes."""
+def _ctx_reply_queue(today_iso: str) -> dict:
+    """Filter before limiting the preview. Pipeline size is a separate count."""
     queue = []
-    for r in db.all_(
-        """SELECT * FROM inquiries
-           WHERE converted_at IS NULL AND dismissed_at IS NULL
-           ORDER BY created_at ASC LIMIT 6"""
-    ):
+    where, order = replies.REVIEW
+    rows = db.all_(
+        replies.THREADS
+        + f"SELECT *, COUNT(*) OVER() AS total FROM threads WHERE {where} {order} LIMIT 6",
+        (today_iso,),
+    )
+    for r in rows:
         try:
             # inquiries.created_at is SQLite datetime('now') — UTC. Comparing it
             # against a naive local now subtracts the zone offset from every age,
             # so a lead that has waited three days reads "2d" for part of each day.
             age_days = (
                 dt.datetime.now(dt.UTC).replace(tzinfo=None)
-                - dt.datetime.fromisoformat(r["created_at"][:19])
+                - dt.datetime.fromisoformat(r["waiting_since"][:19])
             ).days
         except (ValueError, TypeError):
             age_days = 0
-        is_sms = bool(r["phone"]) and not r["email"]
+        review_only = r["reply_state"] in ("call", "missing")
+        is_sms = bool(r["phone"]) and not r["email"] and not review_only
         queue.append(
             {
                 "id": r["id"],
                 "name": r["name"] or r["phone"] or "Unknown",
                 "initials": ("".join(w[0] for w in (r["name"] or "").split()[:2]).upper()) or "+1",
-                "age_days": age_days,
+                "age_days": max(age_days, 0),
+                "key": r["reply_key"],
+                "converted": bool(r["converted_at"]),
+                "action": "Review" if review_only else "Reply",
+                "url": f"/admin/inbox?tab=review&sel={r['id']}",
                 "context": " · ".join(
                     x
                     for x in (
@@ -194,12 +198,19 @@ def _ctx_reply_queue() -> dict:
                     )
                     if x
                 ),
-                "second": "Text back"
+                "second": None
+                if review_only or r["converted_at"]
+                else "Text back"
                 if is_sms
                 else ("Draft proposal" if r["kind"] == "booking" else "Book intro call"),
+                "evidence": replies.reply_evidence(r),
             }
         )
-    return {"queue": queue, "oldest_wait_days": queue[0]["age_days"] if queue else 0}
+    return {
+        "queue": queue,
+        "reply_count": rows[0]["total"] if rows else 0,
+        "oldest_wait_days": queue[0]["age_days"] if queue else 0,
+    }
 
 
 def _ctx_recent_galleries() -> list:
@@ -372,7 +383,7 @@ def _ctx_dismissed_today(today_iso: str) -> set:
     }
 
 
-def _ctx_next_steps(dismissed_today: set, today_iso: str) -> list:
+def _ctx_next_steps(dismissed_today: set, today_iso: str, queue: list) -> list:
     """Derived nudges — display-only, NEVER auto-send. Cleared nudges are
     dropped, then the list is sliced: filtering BEFORE the slice is what keeps
     up to 8 LIVE nudges on screen instead of letting dismissed ones eat the
@@ -396,21 +407,16 @@ def _ctx_next_steps(dismissed_today: set, today_iso: str) -> list:
                 "url": f"/admin/studio/invoices/{r['id']}",
             }
         )
-    for r in db.all_(
-        """SELECT id, name, business,
-                  CAST(julianday('now') - julianday(created_at) AS INTEGER) AS age_d
-           FROM inquiries
-           WHERE converted_at IS NULL AND dismissed_at IS NULL
-             AND created_at < datetime('now', '-2 days')
-           ORDER BY created_at ASC LIMIT 5"""
-    ):
-        who = r["business"] or r["name"]
+    for q in queue[:5]:
+        if q["age_days"] < 2:
+            break
+        verb = "Reply to" if q["action"] == "Reply" else "Review"
         next_steps.append(
             {
                 "tone": "warn",
-                "key": f"inq_reply:{r['id']}",
-                "text": f"Reply to {who} — inquiry {r['age_d']}d old",
-                "url": "/admin/inbox",
+                "key": q["key"],
+                "text": f"{verb} {q['name']} — waiting {q['age_days']}d",
+                "url": q["url"],
             }
         )
     # "Mark sent" and "email it" are two separate acts, and nothing else
@@ -570,7 +576,7 @@ def _ctx_on_deck(
         # the local day — it re-ranks tomorrow if the condition still holds.
         if key is not None and key in dismissed_today:
             return
-        if key is not None and key not in nudge_by_key:
+        if lane != "reply" and key is not None and key not in nudge_by_key:
             key = None
         else:
             nudge_by_key.pop(key, None)
@@ -607,12 +613,12 @@ def _ctx_on_deck(
         _deck(
             "reply",
             "pl",
-            f"Reply to {q['name']}",
-            q["context"],
-            f"/admin/inbox?sel={q['id']}",
-            "Reply",
+            f"Reply to {q['name']}" if q["action"] == "Reply" else f"Review {q['name']}",
+            " · ".join(part for part in (q["context"], q["evidence"]) if part),
+            q["url"],
+            q["action"],
             badge=f"{q['age_days']}d",
-            key=f"inq_reply:{q['id']}",
+            key=q["key"],
             second=q["second"],
         )
     for p in due_prospects[:8]:
@@ -762,12 +768,12 @@ def _home_context() -> dict:
     today = studio._today()
     today_iso = today.isoformat()
     counts = _ctx_headline_counts(today_iso)
-    queue = _ctx_reply_queue()
+    queue = _ctx_reply_queue(today_iso)
     due_prospects, prospect_work = _ctx_prospect_work(today_iso)
     invoices = _ctx_invoices(today_iso)
     recent_galleries = _ctx_recent_galleries()
     dismissed_today = _ctx_dismissed_today(today_iso)
-    next_steps = _ctx_next_steps(dismissed_today, today_iso)
+    next_steps = _ctx_next_steps(dismissed_today, today_iso, queue["queue"])
     # One GROUP BY for both money widgets. The reel and the month-to-date figure
     # ask the same question of the same table, so computing it twice would be
     # both wasted work and a second chance for them to disagree.
