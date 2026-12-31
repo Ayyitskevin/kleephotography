@@ -119,8 +119,10 @@ The prospect follow-up workspace is at `/admin/studio/prospects/follow-ups`,
 linked from Home, Tasks and the prospect list. Due work, upcoming work and
 prospects needing a next step are separate views. Every scheduled row explains
 the action and due date; an unplanned prospect is not automatically overdue.
-Not-fit prospects are excluded from the unplanned view, but an explicitly
-scheduled task still appears until the operator changes it.
+**Needs next step** excludes held, linked and not-fit prospects and anyone
+whose latest recorded response was Not interested. Another outgoing attempt
+does not undo a decline. Existing commitments remain until you update them.
+Work on hold stays under **On hold**.
 
 Each prospect can have one open next-action task. The existing `tasks` table
 remains the obligation store; general and project tasks retain their behavior.
@@ -783,6 +785,17 @@ contact by date, then ID. After seven days without an answer or a next step the 
 changes from Waiting to Quiet. That is wording only: nothing closes or moves by itself.
 Each lane is ordered by the same line, and the longest-quiet prospects rise first among
 those with no next step.
+
+**Waiting 7+ days** opens the quiet prospects on the board in Daily follow-ups.
+It keeps the text search across all specialties and includes matches beyond the
+visible cards. Review the oldest attempts first. The last recorded contact must
+be an outgoing attempt, unanswered call, voicemail or manual send at least seven
+studio days ago, with no pending task. A conversation or “Other” is never treated
+as an unanswered attempt. The same exclusions as **Needs next step** apply.
+
+A later attempt restarts that wait. The date of the last incoming reply stays
+unchanged. Scheduling a reminder removes the prospect from this view. Opening
+the queue never creates reminders, sends anything or marks anyone lost.
 
 **Last incoming reply** on Quick actions, Daily follow-ups and the full
 record uses the date of the most recent incoming reply, conversation or decline.

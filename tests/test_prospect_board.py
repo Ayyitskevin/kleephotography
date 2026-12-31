@@ -292,12 +292,20 @@ def _line(today="2026-12-24", **facts):
             "Contact recorded yesterday · review history",
         ),
         (
-            {"last_contact_on": "2026-12-18", "last_contact_direction": "out"},
+            {
+                "last_contact_on": "2026-12-18",
+                "last_contact_direction": "out",
+                "last_contact_outcome": "attempted",
+            },
             "waiting",
             "Waiting · you tried 6 days ago",
         ),
         (
-            {"last_contact_on": "2026-12-17", "last_contact_direction": "out"},
+            {
+                "last_contact_on": "2026-12-17",
+                "last_contact_direction": "out",
+                "last_contact_outcome": "attempted",
+            },
             "quiet",
             "Quiet for 7 days · follow up or close",
         ),

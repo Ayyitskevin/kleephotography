@@ -140,16 +140,16 @@ def _error(request, prospect_id, values, kind, error):
 
 def _queue_rows(filter, q, *, connection=None, today=None):
     today = studio_mod._today().isoformat() if today is None else today
-    if filter == "replies":
+    if filter in {"replies", "quiet"}:
         with closing(db.connect()) if connection is None else nullcontext(connection) as con:
             if connection is None:
                 con.execute("BEGIN")
-            rows, _ = queries.reply_work(con, q, today)
+            rows, _ = queries.contact_work(con, q, today, queue=filter)
             return rows
     predicates = {
         "due": "t.id IS NOT NULL AND t.due_date <= ?",
         "upcoming": "t.id IS NOT NULL AND t.due_date > ?",
-        "unplanned": "t.id IS NULL AND p.qualification != 'not_fit' AND h.prospect_id IS NULL",
+        "unplanned": "t.id IS NULL",
         "all": "1=1",
         "held": "1=1",
     }
@@ -179,6 +179,8 @@ def _queue_rows(filter, q, *, connection=None, today=None):
             con.execute("BEGIN")
         policies = outreach.index(con, today)["prospects"]
         rows = [{**dict(r), "outreach": policies[r["id"]]} for r in con.execute(query, args)]
+        if filter == "unplanned":
+            return [r for r in rows if rules.needs_next_step(r, held=r["outreach"]["held"])]
         if filter != "all":
             rows = [r for r in rows if r["outreach"]["held"] == (filter == "held")]
     return rows
@@ -196,6 +198,7 @@ def followup_queue(request: Request, filter: str = "due", q: str = "", page: int
     page = min(max(1, page), max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE))
     rows = rows[(page - 1) * PAGE_SIZE : page * PAGE_SIZE]
     for row in rows:
+        row["needs_next_step"] = rules.needs_next_step(row, held=row["outreach"]["held"])
         row["last_reply_age"] = rules.reply_age(row["last_reply_on"], options["today"])
         row["draft_options"] = rules.draft_options(
             row, row["outreach"], row["latest_response_outcome"]

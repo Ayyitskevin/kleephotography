@@ -14,8 +14,15 @@
   </p>
   {% endif %}
 
+  {% if review_reply_count or review_quiet_count %}
+  <p>
   {% if review_reply_count %}
-  <p><a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/follow-ups?filter=replies&amp;q={{ q|urlencode }}">Replies to review ({{ review_reply_count }}){% if specialty %} · All specialties{% endif %}</a></p>
+  <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/follow-ups?filter=replies&amp;q={{ q|urlencode }}">Replies to review ({{ review_reply_count }}){% if specialty %} · All specialties{% endif %}</a>
+  {% endif %}
+  {% if review_quiet_count %}
+  <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/follow-ups?filter=quiet&amp;q={{ q|urlencode }}">Waiting {{ quiet_days }}+ days ({{ review_quiet_count }}){% if specialty %} · All specialties{% endif %}</a>
+  {% endif %}
+  </p>
   {% endif %}
   <nav class="pb-jump" aria-label="Jump to a column">
     {% for col in columns %}

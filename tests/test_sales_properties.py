@@ -100,7 +100,7 @@ def request(params):
 
 
 @given(
-    review=st.sampled_from(("due", "upcoming", "unplanned")),
+    review=st.sampled_from(tuple(prospect_context.REVIEW_QUEUES)),
     query=st.text(),
     origin=st.integers(min_value=1, max_value=10**18 - 1),
 )
@@ -140,7 +140,7 @@ def test_invalid_return_identity_never_becomes_a_destination(origin, query):
 @given(review=st.text())
 @example(review="//evil.example")
 def test_unknown_review_queue_keeps_the_standalone_destination(review):
-    if review not in {"due", "upcoming", "unplanned"}:
+    if review not in prospect_context.REVIEW_QUEUES:
         assert (
             prospect_context.redirect_to_prospect(42, request({"review": review})).headers[
                 "location"

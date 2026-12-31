@@ -573,3 +573,87 @@ def test_replies_beyond_board_and_list_caps_and_live_removal(admin, monkeypatch)
     page = admin.get(f"{ROOT}/review-work?review=replies&prospect_id={ids[0]}")
     assert page.context["total"] == 3 and "data-contact-form" not in page.text
     assert f"prospect_id={ids[1]}" in page.context["next_url"]
+
+
+def test_decline_is_not_unplanned_but_never_erases_an_existing_commitment(admin):
+    declined = prospect("Declined inquiry", None)
+    promised = prospect("Declined with reminder")
+    for pid in (declined, promised):
+        log_contact(pid, day="2037-03-18", outcome="not_interested")
+        log_contact(pid, day="2037-04-01", direction="out", outcome="sent")
+    before = counts()
+    assert admin.get(ROOT + "/board").context["unplanned_count"] == 0
+    assert admin.get(ROOT + "/follow-ups?filter=unplanned").context["total"] == 0
+    assert admin.get(ROOT + "/review-work?review=unplanned").context["total"] == 0
+    assert admin.get(ROOT + "/follow-ups?filter=quiet").context["total"] == 0
+    assert 'is-warn">Needs next step' not in admin.get(f"{ROOT}/{declined}").text
+    all_page = admin.get(ROOT + "/follow-ups?filter=all")
+    assert all_page.context["total"] == 2
+    assert "Plan next action" not in all_page.text
+    due = admin.get(ROOT + "/follow-ups?filter=due")
+    assert [p["id"] for p in due.context["prospects"]] == [promised]
+    assert "Not interested" in due.text
+    assert counts() == before
+    log_contact(declined, day="2037-04-01")
+    assert admin.get(ROOT + "/follow-ups?filter=unplanned").context["total"] == 1
+    assert admin.get(ROOT + "/follow-ups?filter=replies").context["total"] == 1
+
+
+def test_quiet_review_uses_last_attempt_not_age_of_reply_and_keeps_search(admin, monkeypatch):
+    boundary = prospect("Listing & tour", None)
+    older = prospect("Listing & staging", None)
+    recent = prospect("Listing & photos", None)
+    for pid in (boundary, older, recent):
+        log_contact(pid, day="2037-01-15")
+        log_contact(pid, direction="out", day="2037-04-01", outcome="sent")
+    log_contact(boundary, direction="out", day="2037-04-08", outcome="sent")
+    log_contact(recent, direction="out", day="2037-04-09", outcome="sent")
+    log_contact(prospect("Outside", None), direction="out", day="2037-04-04", outcome="sent")
+    monkeypatch.setattr(queries, "MAX_CARDS_PER_LANE", 1)
+    monkeypatch.setattr(prospect_followups, "PAGE_SIZE", 1)
+    before = counts()
+    board = admin.get(ROOT + "/board?q=Listing+%26&specialty=re")
+    assert "Waiting 7+ days (2) · All specialties" in board.text
+    url = ROOT + "/follow-ups?filter=quiet&q=Listing+%26"
+    queue = admin.get(url)
+    assert queue.context["total"] == 2 and queue.context["prospects"][0]["id"] == older
+    assert admin.get(url + "&page=2").context["prospects"][0]["id"] == boundary
+    review = admin.get(ROOT + "/review-work?review=quiet&q=Listing+%26")
+    assert review.context["prospect_id"] == older
+    assert admin.get(review.context["queue_url"]).context["total"] == 2
+    assert admin.get(review.context["next_url"]).context["prospect_id"] == boundary
+    assert counts() == before
+    # An incoming response with the same day and a higher ID takes priority.
+    log_contact(older, day="2037-04-01")
+    removed = admin.get(f"{ROOT}/review-work?review=quiet&prospect_id={older}")
+    assert "data-contact-form" not in removed.text
+    assert admin.get(url).context["total"] == 1
+
+
+def test_quiet_review_skips_planned_held_unknown_closed_and_linked_prospects(admin):
+    for status in ("pending", "future", "held", "unknown", "talked", "closed", "linked"):
+        pid = prospect(status, {"pending": DAY, "future": "2037-05-01"}.get(status))
+        outcome = {"unknown": "other", "talked": "conversation"}.get(status, "sent")
+        log_contact(pid, day="2037-02-01", direction="out", outcome=outcome)
+        if status == "held":
+            db.run(
+                """INSERT INTO prospect_outreach_preferences
+                   (prospect_id,mode,reason,version,last_command_digest)
+                   VALUES (?, 'stopped','Fixture',1,'fixture')""",
+                (pid,),
+            )
+        elif status == "closed":
+            db.run("UPDATE prospects SET qualification='not_fit' WHERE id=?", (pid,))
+        elif status == "linked":
+            client = db.run("INSERT INTO clients(name) VALUES ('Fixture')")
+            project = db.run("INSERT INTO projects(client_id,title) VALUES (?, 'Job')", (client,))
+            db.run(
+                """INSERT INTO prospect_handoffs
+                    (prospect_id,client_id,project_id,operation_key,request_digest,prospect_snapshot,
+                     photography_need,task_disposition)
+                    VALUES (?,?,?,?,'fixture','{}','Listing','none')""",
+                (pid, client, project, uuid.uuid4().hex),
+            )
+    assert admin.get(ROOT + "/board?show_held=1").context["review_quiet_count"] == 0
+    assert admin.get(ROOT + "/follow-ups?filter=quiet").context["total"] == 0
+    assert admin.get(ROOT + "/follow-ups?filter=unplanned").context["total"] == 2

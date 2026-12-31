@@ -1,5 +1,6 @@
 {% extends "admin/base_admin.html" %}
 {% from "admin/_prospect_reply.html" import reply_date %}
+{% from "admin/_prospect_activity.html" import plan_badge %}
 {% block title %}Daily follow-ups · Mise{% endblock %}
 {% block admin_head %}<link rel="stylesheet" href="/static/studio-prospects.css?v={{ static_rev }}"><script src="/static/prospect-focus.js?v={{ static_rev }}" defer></script>{% endblock %}
 {% block topbar %}
@@ -20,7 +21,9 @@
   </form>
   <div class="sr-followup-heading"><p>{{ total }} prospect{{ 's' if total != 1 }}{% if q %} matching your search{% endif %} · Page {{ page }}</p><p class="muted">Contact is recorded manually. Nothing is sent from this queue.</p></div>
   {% if filter == 'unplanned' %}<p class="sr-hint">These prospects have no pending next action. Review them and decide what comes next.</p>{% endif %}
-  {% if filter == 'replies' %}
+  {% if filter == 'quiet' %}
+  <p class="sr-hint">Oldest attempts first. The last recorded contact was an outgoing attempt with no later answer or scheduled task. Review the history before following up.</p>
+  {% elif filter == 'replies' %}
   <p class="sr-hint">The latest recorded contact was an incoming reply or conversation. Oldest first, even if a task is scheduled for later. Excludes holds, “Not interested”, “Not a fit” and linked projects.</p>
   {% endif %}
   {% if total and filter in review_queues %}<p><a class="sr-btn" href="/admin/studio/prospects/review-work?review={{ filter }}&amp;q={{ q|urlencode }}">Review one at a time</a></p>{% endif %}
@@ -29,23 +32,23 @@
     <li class="sr-card sr-followup-row">
       <div class="sr-followup-identity"><h2><a href="/admin/studio/prospects/{{ p.id }}#prospect-activity">{{ p.business }}</a></h2>{% if p.contact_name %}<p class="muted">{{ p.contact_name }}</p>{% endif %}</div>
       <div class="sr-followup-plan">
-        {% if filter == 'replies' %}
+        {% if filter in ('replies', 'quiet') %}
         <p class="sr-badge is-signal">{{ outcomes[p.last_contact_outcome] }} · {{ channels[p.last_contact_channel] }} · {{ p.last_contact_on }}</p>
         {% endif %}
         {% if p.outreach.held %}<p class="sr-badge is-warn">{{ p.outreach.label }}</p>{% endif %}
         {% if p.outreach.blocked %}<p class="sr-hint">Excluded: {{ p.outreach.blocked|join(', ') }}</p>{% endif %}
         {% if p.outreach.preferred_channel %}<p class="sr-hint">Preferred: {{ p.outreach.preferred_channel }}</p>{% endif %}
         {% if p.outreach.preference_conflict %}<p class="sr-hint">Review conflicting channel preferences.</p>{% endif %}
-        {% if p.task_id %}<p class="sr-followup-title">{{ p.title }}</p><p><span class="sr-badge{{ ' is-danger' if p.due_date < today else ' is-signal' if p.due_date == today else '' }}">{{ 'Overdue' if p.due_date < today else 'Due today' if p.due_date == today else 'Upcoming' }}</span> <time datetime="{{ p.due_date }}">{{ p.due_date }}</time></p>{% if p.qualification == 'not_fit' %}<p class="sr-hint">Not a fit · review this pending action.</p>{% endif %}
-        {% else %}<p class="sr-badge{{ '' if p.linked_project_id else ' is-warn' }}">{{ 'Linked to project' if p.linked_project_id else 'Needs next step' }}</p><p>No next action scheduled.</p>{% if p.last_cancel_reason %}<p class="muted sr-followup-notes">Last cancellation: {{ p.last_cancel_reason }}</p>{% endif %}{% endif %}
+        {% if p.task_id %}<p class="sr-followup-title">{{ p.title }}</p><p><span class="sr-badge{{ ' is-danger' if p.due_date < today else ' is-signal' if p.due_date == today else '' }}">{{ 'Overdue' if p.due_date < today else 'Due today' if p.due_date == today else 'Upcoming' }}</span> <time datetime="{{ p.due_date }}">{{ p.due_date }}</time></p>{% if p.qualification == 'not_fit' %}<p class="sr-hint">Not a fit · review this pending action.</p>{% elif p.latest_response_outcome == 'not_interested' %}<p class="sr-hint">Not interested · review this pending action.</p>{% endif %}
+        {% else %}{{ plan_badge(p, p.linked_project_id, p.outreach.held) }}<p>No next action scheduled.</p>{% if p.last_cancel_reason %}<p class="muted sr-followup-notes">Last cancellation: {{ p.last_cancel_reason }}</p>{% endif %}{% endif %}
         {% if p.linked_project_id %}<p><a href="/admin/studio/projects/{{ p.linked_project_id }}">Open linked project</a></p>{% endif %}
         <dl class="sr-followup-recent sr-followup-recent--queue"><div><dt>Last outgoing attempt</dt><dd>{{ p.last_attempt_on or 'None recorded' }}</dd></div><div><dt>Last incoming reply</dt><dd>{{ reply_date(p.last_reply_on, p.last_reply_age) }}</dd></div></dl>
       </div>
       <div class="sr-prospect-actions">
-        {% if filter == 'replies' %}
-        <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/review-work?review=replies&amp;q={{ q|urlencode }}&amp;prospect_id={{ p.id }}">Review reply<span class="sr-followup-sr-only"> for {{ p.business }}</span></a>
+        {% if filter in ('replies', 'quiet') %}
+        <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/review-work?review={{ filter }}&amp;q={{ q|urlencode }}&amp;prospect_id={{ p.id }}">{{ "Review reply" if filter == "replies" else "Review attempt" }}<span class="sr-followup-sr-only"> for {{ p.business }}</span></a>
         {% else %}
-        <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/{{ p.id }}#prospect-activity">{{ 'Review follow-up' if p.task_id else 'Plan next action' }}<span class="sr-followup-sr-only"> for {{ p.business }}</span></a>
+        <a class="sr-btn sr-btn--ghost sr-btn--sm" href="/admin/studio/prospects/{{ p.id }}#prospect-activity">{{ 'Review follow-up' if p.task_id else 'Plan next action' if p.needs_next_step else 'Review prospect' }}<span class="sr-followup-sr-only"> for {{ p.business }}</span></a>
         {% endif %}
         {% if p.draft_options.channels %}
         <a href="/admin/studio/prospects/{{ p.id }}/drafts">Prepare message<span class="sr-followup-sr-only"> for {{ p.business }}</span></a>
@@ -55,10 +58,12 @@
         <a href="/admin/studio/prospects/{{ p.id }}/outreach">Outreach preferences<span class="sr-followup-sr-only"> for {{ p.business }}</span></a></div>
     </li>
   {% else %}
-    {% if filter == 'replies' %}
+    {% if filter == 'quiet' %}
+    <li class="sr-card sr-followup-empty"><h2>{{ 'No matching attempts' if q else 'No unanswered attempts to review' }}</h2><p>Older outgoing attempts without a reply or scheduled task appear here.</p></li>
+    {% elif filter == 'replies' %}
     <li class="sr-card sr-followup-empty"><h2>{{ 'No matching replies' if q else 'No replies to review' }}</h2><p>Incoming replies recorded on active prospects appear here.</p></li>
     {% else %}
-    <li class="sr-card sr-followup-empty"><h2>{{ 'No matching prospects' if q else 'You’re up to date' if filter == 'due' else 'No upcoming actions' if filter == 'upcoming' else 'No prospects need a next step' if filter == 'unplanned' else 'No prospects on hold' if filter == 'held' else 'Start with a prospect' }}</h2><p>{{ 'Try a different search or queue.' if q else 'Nothing is due today or overdue. Check upcoming actions or prospects that need a next step.' if filter == 'due' else 'Scheduled actions after today will appear here.' if filter == 'upcoming' else 'Unlinked prospects without a pending action appear here. Not-fit prospects are excluded.' if filter == 'unplanned' else 'Paused or stopped prospects and prospects with all channels excluded appear here.' if filter == 'held' else 'Add a business, then choose a next action and due date.' }}</p></li>
+    <li class="sr-card sr-followup-empty"><h2>{{ 'No matching prospects' if q else 'You’re up to date' if filter == 'due' else 'No upcoming actions' if filter == 'upcoming' else 'No prospects need a next step' if filter == 'unplanned' else 'No prospects on hold' if filter == 'held' else 'Start with a prospect' }}</h2><p>{{ 'Try a different search or queue.' if q else 'Nothing is due today or overdue. Check upcoming actions or prospects that need a next step.' if filter == 'due' else 'Scheduled actions after today will appear here.' if filter == 'upcoming' else 'Active prospects without a project or pending action appear here. Holds and declines are excluded.' if filter == 'unplanned' else 'Paused or stopped prospects and prospects with all channels excluded appear here.' if filter == 'held' else 'Add a business, then choose a next action and due date.' }}</p></li>
     {% endif %}
   {% endfor %}
   </ul>

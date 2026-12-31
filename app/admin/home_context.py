@@ -489,7 +489,7 @@ def _ctx_prospect_work(today_iso: str) -> tuple[list[dict], dict]:
     with closing(db.connect()) as con:
         con.execute("BEGIN")
         due_rows = prospect_followups._queue_rows("due", "", connection=con, today=today_iso)
-        reply_rows, held = queries.reply_work(con, "", today_iso)
+        reply_rows, held = queries.contact_work(con, "", today_iso, queue="replies")
     due_ids = {row["id"] for row in due_rows}
     reply_dates = {row["id"]: row["last_contact_on"] for row in reply_rows}
     work = [{**row, "reply_on": reply_dates.get(row["id"])} for row in due_rows]
