@@ -19,7 +19,7 @@
   </div>
   <div class="pgtop-actions">
     <a class="pgtop-link" href="/admin/studio">Studio <span aria-hidden="true">&rarr;</span></a>
-    <a class="pgtop-new" href="#new-session"><span class="qc-plus" aria-hidden="true">+</span> New session</a>
+    <a class="pgtop-new" href="/admin/studio/clients/{{ c.id }}/projects/new"><span class="qc-plus" aria-hidden="true">+</span> New project for this client</a>
   </div>
 </header>
 {% endblock %}
@@ -42,10 +42,7 @@
   {% if prospect_sources %}
   <section class="panel" aria-label="Outbound prospect history"><h3>Outbound prospect history</h3><ul>{% for source in prospect_sources %}<li><a href="/admin/studio/prospects/{{ source.prospect_id }}#prospect-activity">{{ source.business }} · Contact history</a> · <a href="/admin/studio/projects/{{ source.project_id }}">{{ source.project_title }}</a></li>{% endfor %}</ul></section>
   {% endif %}
-  <form method="post" action="/admin/studio/clients/{{ c.id }}/projects" class="inline-form">
-    <input type="text" name="title" placeholder="Session title (e.g. Spring menu shoot)" required>
-    <button type="submit">New session</button>
-  </form>
+  {% include "admin/_new_project_form.html" %}
   <table class="list">
     <tr><th>Session</th><th>Status</th><th>Created</th></tr>
     {% for p in projects %}

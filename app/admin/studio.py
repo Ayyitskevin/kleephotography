@@ -347,6 +347,7 @@ def client_detail(request: Request, client_id: int):
             "totals": totals,
             "money": money,
             "platekit": platekit_packs,
+            "submission_id": _project_form_id(c),
             "blockers": _client_blockers(client_id),
             "outreach": outreach.read_index(_today().isoformat())["clients"].get(client_id),
             "prospect_sources": db.all_(
@@ -561,10 +562,88 @@ def toggle_portal(client_id: int, published: bool = Form(False)):
     return redirect_local(f"/admin/studio/clients/{client_id}")
 
 
+def _project_form_id(c):
+    # Bind this form to the selected client, including changes of identity
+    # between tabs. Do not create a draft or a receipt on a GET.
+    return security.sign(f"new-project:{_client_key(c)}:{security.new_slug(32)}")
+
+
+def _client_key(c):
+    return rules.command_digest({key: c[key] for key in ("id", "name", "email", "created_at")})
+
+
+@router.get("/clients/{client_id}/projects/new", response_class=HTMLResponse)
+def new_project(request: Request, client_id: int):
+    c = get_client(client_id)
+    active = db.all_(
+        """SELECT id,title,status,shoot_date FROM projects
+                    WHERE client_id=? AND status NOT IN ('archived','project_closed')
+                    ORDER BY created_at DESC,id DESC""",
+        (client_id,),
+    )
+    return templates.TemplateResponse(
+        request,
+        "admin/new_project.html",
+        {
+            "c": c,
+            "active": active,
+            "submission_id": _project_form_id(c),
+        },
+    )
+
+
+def _insert_project(con, client_id, title):
+    if not title:
+        raise HTTPException(422, "Enter a project title.")
+    return con.execute(
+        "INSERT INTO projects (client_id,title) VALUES (?,?)", (client_id, title)
+    ).lastrowid
+
+
+@router.post("/clients/{client_id}/projects/new")
+def submit_project(
+    client_id: int, title: str = Form(..., max_length=240), submission_id: str = Form(...)
+):
+    title = title.strip()
+    digest = rules.command_digest(dict(client_id=client_id, title=title))
+    with db.tx() as con:
+        c = con.execute("SELECT * FROM clients WHERE id=?", (client_id,)).fetchone()
+        if not c:
+            raise HTTPException(404, "Client no longer available.")
+        value = security.unsign(submission_id)
+        if not isinstance(value, str) or not value.startswith(f"new-project:{_client_key(c)}:"):
+            raise HTTPException(409, "Client changed or form expired. Review the client again.")
+        receipt = con.execute(
+            "SELECT * FROM project_submissions WHERE submission_id=?", (submission_id,)
+        ).fetchone()
+        if receipt:
+            pid = receipt["project_id"]
+            if (
+                receipt["input_digest"] != digest
+                or not con.execute(
+                    "SELECT 1 FROM projects WHERE id=? AND client_id=?", (pid, client_id)
+                ).fetchone()
+            ):
+                raise HTTPException(
+                    409, "This form was used. Review the client before starting another project."
+                )
+        else:
+            pid = _insert_project(con, client_id, title)
+            con.execute(
+                """INSERT INTO project_submissions(submission_id,input_digest,project_id)
+                           VALUES (?,?,?)""",
+                (submission_id, digest, pid),
+            )
+            audit.log(con, "project", pid, "create_project", diff={"client_id": client_id})
+    return RedirectResponse(f"/admin/studio/projects/{pid}?setup=1", status_code=303)
+
+
 @router.post("/clients/{client_id}/projects")
 def create_project(client_id: int, title: str = Form(...)):
+    # Keep the original title-only endpoint for existing integrations.
     get_client(client_id)
-    pid = db.run("INSERT INTO projects (client_id, title) VALUES (?,?)", (client_id, title.strip()))
+    with db.tx() as con:
+        pid = _insert_project(con, client_id, title.strip())
     log.info("project %s created for client %s", pid, client_id)
     return RedirectResponse(f"/admin/studio/projects/{pid}", status_code=303)
 

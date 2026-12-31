@@ -1,0 +1,26 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}New project · {{ c.name }} · Studio{% endblock %}
+{% block admin_body %}
+<main class="admin-main">
+  <a href="/admin/studio/clients/{{ c.id }}#new-session">&larr; {{ c.name }}</a>
+  <h1>New project for {{ c.name }}</h1>
+  {% if c.company %}<p>{{ c.company }}</p>{% endif %}
+  {% if active %}
+  <section class="panel">
+    <h2>Another visit for an existing job?</h2>
+    <p>Open the project to schedule the next shoot there.</p>
+    <ul>
+      {% for job in active %}
+      <li><a href="/admin/studio/projects/{{ job.id }}">{{ job.title }}</a> · {{ job.status|replace("_"," ") }}{% if job.shoot_date %} · {{ job.shoot_date }}{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+  <section class="panel">
+    <h2>Start a separate job</h2>
+    <p>Only the client stays the same. Files, notes, pricing and tasks start fresh.</p>
+    {% include "admin/_new_project_form.html" %}
+    <p><a href="/admin/studio/clients/{{ c.id }}#new-session">Cancel</a></p>
+  </section>
+</main>
+{% endblock %}
