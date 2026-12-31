@@ -41,3 +41,33 @@ test('Review a reported reply from the board and record the answer manually', as
   await page.goto(board);
   await expect(page.getByRole('link', { name: /Replies to review/ })).toHaveCount(0);
 });
+
+test('Drafting explains missing details and only offers the saved recipient channel', async ({ page }, info) => {
+  const name = info.project.name + ' Fieldstone';
+  await page.goto('/admin/login');
+  await page.getByLabel('Password', { exact: true }).fill('test-pw');
+  await page.getByRole('button', { name: 'Take the deck' }).click();
+  await expect(page).toHaveURL(/\/admin\/home$/);
+  await page.goto('/admin/studio/prospects/new');
+  await page.getByLabel('Business / venue').fill(name);
+  await page.getByLabel('Where you found them').fill('Synthetic referral');
+  await page.getByRole('button', { name: 'Check existing records' }).click();
+  await page.getByRole('button', { name: 'Save prospect' }).click();
+  await expect(page).toHaveURL(/\/prospects\/\d+/);
+  await page.getByRole('link', { name: 'Message drafts', exact: true }).click();
+  const prepare = page.getByRole('button', { name: 'Prepare draft' });
+  const channel = page.getByRole('combobox', { name: 'Channel' });
+  await expect(prepare).toBeDisabled();
+  await expect(channel).toBeDisabled();
+  await expect(page.getByText(/Add an email address or phone number/)).toBeVisible();
+  await scan(page, info, 'no-recipient');
+  await page.getByRole('link', { name: 'Review prospect', exact: true }).click();
+  await page.getByLabel('Email', { exact: true }).fill(info.project.name + '-fieldstone@fixture.example');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByLabel('Email', { exact: true })).toHaveValue(/fieldstone/);
+  await page.getByRole('link', { name: 'Message drafts', exact: true }).click();
+  await expect(prepare).toBeEnabled();
+  await expect(channel).toHaveValue('email');
+  await expect(channel.locator('option')).toHaveCount(1);
+  await expect(page.getByText('No saved drafts yet.')).toBeVisible();
+});

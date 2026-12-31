@@ -27,7 +27,13 @@
       {% endif %}
       <p class="sr-followup-notes">{{ prospect.notes }}</p>
       <p class="muted">Source: {{ prospect.source }}</p>
-      <div class="sr-prospect-actions"><a href="/admin/studio/prospects/{{ prospect_id }}{{ detour_query }}">Edit prospect</a><a href="/admin/studio/prospects/{{ prospect_id }}/drafts" target="_blank" rel="noopener">Prepare message in a new tab</a></div>
+      <div class="sr-prospect-actions"><a href="/admin/studio/prospects/{{ prospect_id }}{{ detour_query }}">Edit prospect</a>
+        {% if draft_options.channels %}
+        <a href="/admin/studio/prospects/{{ prospect_id }}/drafts" target="_blank" rel="noopener">Prepare message in a new tab</a>
+        {% else %}
+        <span class="sr-hint">{{ draft_options.reason }}</span>
+        {% endif %}
+      </div>
       {% if not recorded_handoff %}<p><a class="sr-btn sr-btn--ghost" href="/admin/studio/prospects/{{ prospect_id }}/handoff{{ detour_query }}">Start opportunity</a></p>{% endif %}
     </section>
     {{ preferences.summary(outreach, prospect_id, detour_query) }}

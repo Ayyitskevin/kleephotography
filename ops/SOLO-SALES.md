@@ -864,3 +864,15 @@ it in the queue. Record an outgoing contact only after it happens. When that is
 the newest entry the prospect leaves this view, even if the attempt went to
 voicemail. Decide separately whether to keep or change the original follow-up.
 The outbound report still counts historical responses, including declines.
+
+## Checking a recipient before drafting
+
+The board’s **Quick actions**, **Daily follow-ups** and guided review explain
+when you need to check a prospect before drafting. In **Message drafts**, email
+needs a saved prospect email address and text needs a saved phone number.
+Channel exclusions and holds still apply. A missing recipient, a declined
+response or a “Not a fit” qualification leaves saved drafts available to review.
+
+If preferences change while preparing a draft, review the notice and choose an
+available channel explicitly. A phone number alone does not establish permission
+to text. Preparing a draft never sends it or records a contact.
